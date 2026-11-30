@@ -13,7 +13,7 @@ import {
 	ValidateNested,
 } from 'class-validator';
 
-class SortOptionsDto implements exam.GetUsersAttemptHistoryDto_SortOption {
+class AttemptHistorySortOptionsDto implements exam.GetUsersAttemptHistoryDto_SortOption {
 	@IsIn(['endedAt', 'startedAt', 'examId', 'score'])
 	@ApiProperty({ enum: ['endedAt', 'startedAt', 'examId', 'score'] })
 	key!: 'endedAt' | 'startedAt' | 'examId' | 'score';
@@ -44,9 +44,9 @@ export class GetUsersAttemptHistoryDto implements Omit<exam.GetUsersAttemptHisto
 	@ApiPropertyOptional({ type: Number, minimum: 1, maximum: 100 })
 	limit?: number;
 
-	@Type(() => SortOptionsDto)
+	@Type(() => AttemptHistorySortOptionsDto)
 	@IsOptional()
 	@ValidateNested()
-	@ApiPropertyOptional({ type: () => SortOptionsDto })
-	sortBy?: SortOptionsDto;
+	@ApiPropertyOptional({ type: () => AttemptHistorySortOptionsDto })
+	sortBy?: AttemptHistorySortOptionsDto;
 }

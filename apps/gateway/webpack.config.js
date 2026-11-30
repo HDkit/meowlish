@@ -13,6 +13,16 @@ class SwcrcDirPlugin {
 	}
 }
 
+// Nx forces module concatenation (scope hoisting). When two hoisted modules declare the same
+// top-level name (e.g. a DTO and a generated proto interface), webpack renames one of them, which
+// changes the class's runtime `.name`. @nestjs/swagger names OpenAPI schemas after `.name`, so
+// /reference showed `get_presigned_url_req_dto_GetPresignedUrlDto` instead of `GetPresignedUrlDto`.
+class KeepClassNamesPlugin {
+	apply(compiler) {
+		compiler.options.optimization.concatenateModules = false;
+	}
+}
+
 module.exports = {
 	output: {
 		path: join(__dirname, '../../dist/apps/gateway'),
@@ -34,5 +44,6 @@ module.exports = {
 			sourceMap: true,
 		}),
 		new SwcrcDirPlugin(),
+		new KeepClassNamesPlugin(),
 	],
 };

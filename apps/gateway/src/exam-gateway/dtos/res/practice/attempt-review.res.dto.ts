@@ -77,9 +77,9 @@ class SectionReviewDto {
 
 class QuestionReviewDto {
 	@Expose()
-	@Type(() => ChoiceDto)
-	@ApiProperty({ type: () => [ChoiceDto] })
-	choices!: ChoiceDto[];
+	@Type(() => ChoiceReviewDto)
+	@ApiProperty({ type: () => [ChoiceReviewDto] })
+	choices!: ChoiceReviewDto[];
 
 	@Expose()
 	@ApiProperty()
@@ -119,7 +119,7 @@ class QuestionReviewDto {
 	type!: string;
 }
 
-class ChoiceDto {
+class ChoiceReviewDto {
 	@Expose()
 	@ApiPropertyOptional()
 	content?: string;

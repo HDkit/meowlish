@@ -2,7 +2,7 @@ import { FilePreviewDto } from './file-preview.res.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Expose, Type } from 'class-transformer';
 
-class ChoiceDto {
+class ChoiceManagementDto {
 	@Expose()
 	@ApiPropertyOptional()
 	content?: string;
@@ -26,9 +26,9 @@ class ChoiceDto {
 
 export class QuestionManagementInfoDto {
 	@Expose()
-	@Type(() => ChoiceDto)
-	@ApiProperty({ type: () => [ChoiceDto] })
-	choices!: ChoiceDto[];
+	@Type(() => ChoiceManagementDto)
+	@ApiProperty({ type: () => [ChoiceManagementDto] })
+	choices!: ChoiceManagementDto[];
 
 	@Expose()
 	@ApiProperty()

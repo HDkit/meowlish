@@ -14,7 +14,7 @@ import {
 	ValidateNested,
 } from 'class-validator';
 
-class TimeRangeDto implements exam.FindExamsManagementDto_TimeRange {
+class ManagementTimeRangeDto implements exam.FindExamsManagementDto_TimeRange {
 	@Type(() => Date)
 	@IsDate()
 	@ApiProperty({ type: String, format: 'date-time' })
@@ -26,17 +26,17 @@ class TimeRangeDto implements exam.FindExamsManagementDto_TimeRange {
 	to!: Date;
 }
 
-class FilterOptionsDto implements exam.FindExamsManagementDto_FilterOption {
+class ManagementExamFilterOptionsDto implements exam.FindExamsManagementDto_FilterOption {
 	@IsOptional()
 	@IsString()
 	@ApiPropertyOptional()
 	createdBy?: string;
 
-	@Type(() => TimeRangeDto)
+	@Type(() => ManagementTimeRangeDto)
 	@IsOptional()
 	@ValidateNested()
-	@ApiPropertyOptional({ type: () => TimeRangeDto })
-	createdTimeRange?: TimeRangeDto;
+	@ApiPropertyOptional({ type: () => ManagementTimeRangeDto })
+	createdTimeRange?: ManagementTimeRangeDto;
 
 	@IsOptional()
 	@IsString()
@@ -48,14 +48,14 @@ class FilterOptionsDto implements exam.FindExamsManagementDto_FilterOption {
 	@ApiPropertyOptional()
 	title?: string;
 
-	@Type(() => TimeRangeDto)
+	@Type(() => ManagementTimeRangeDto)
 	@IsOptional()
 	@ValidateNested()
-	@ApiPropertyOptional({ type: () => TimeRangeDto })
-	updatedTimeRange?: TimeRangeDto;
+	@ApiPropertyOptional({ type: () => ManagementTimeRangeDto })
+	updatedTimeRange?: ManagementTimeRangeDto;
 }
 
-class SortOptionsDto implements exam.FindExamsManagementDto_SortOption {
+class ManagementExamSortOptionsDto implements exam.FindExamsManagementDto_SortOption {
 	@IsEnum(SortDirection)
 	@ApiProperty({ enum: SortDirection })
 	direction!: SortDirection;
@@ -74,11 +74,11 @@ export class FindExamsForManagentDto implements exam.FindExamsManagementDto {
 	@ApiPropertyOptional()
 	cursor?: string;
 
-	@Type(() => FilterOptionsDto)
+	@Type(() => ManagementExamFilterOptionsDto)
 	@IsOptional()
 	@ValidateNested()
-	@ApiPropertyOptional({ type: () => FilterOptionsDto })
-	filter?: FilterOptionsDto;
+	@ApiPropertyOptional({ type: () => ManagementExamFilterOptionsDto })
+	filter?: ManagementExamFilterOptionsDto;
 
 	@Type(() => Number)
 	@IsInt()
@@ -88,9 +88,9 @@ export class FindExamsForManagentDto implements exam.FindExamsManagementDto {
 	@ApiPropertyOptional({ type: Number, minimum: 1, maximum: 100 })
 	limit?: number;
 
-	@Type(() => SortOptionsDto)
+	@Type(() => ManagementExamSortOptionsDto)
 	@IsOptional()
 	@ValidateNested()
-	@ApiPropertyOptional({ type: () => SortOptionsDto })
-	sortBy?: SortOptionsDto;
+	@ApiPropertyOptional({ type: () => ManagementExamSortOptionsDto })
+	sortBy?: ManagementExamSortOptionsDto;
 }

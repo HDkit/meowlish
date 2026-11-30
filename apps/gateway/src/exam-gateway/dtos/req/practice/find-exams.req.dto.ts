@@ -15,7 +15,7 @@ import {
 	ValidateNested,
 } from 'class-validator';
 
-class FilterOptionsDto implements exam.FindExamsDto_FilterOption {
+class ExamFilterOptionsDto implements exam.FindExamsDto_FilterOption {
 	@IsOptional()
 	@IsString()
 	@ApiPropertyOptional()
@@ -45,7 +45,7 @@ class FilterOptionsDto implements exam.FindExamsDto_FilterOption {
 	requiredTags: string[] = [];
 }
 
-class SortOptionsDto implements exam.FindExamsDto_SortOption {
+class ExamSortOptionsDto implements exam.FindExamsDto_SortOption {
 	@IsIn(['attemptsCount', 'updatedAt'])
 	@ApiProperty({ enum: ['attemptsCount', 'updatedAt'] })
 	key!: 'attemptsCount' | 'updatedAt';
@@ -58,17 +58,17 @@ class SortOptionsDto implements exam.FindExamsDto_SortOption {
 const MAX_PAGE_LIMIT = 100;
 
 export class FindExamsDto implements exam.FindExamsDto {
-	@Type(() => FilterOptionsDto)
+	@Type(() => ExamFilterOptionsDto)
 	@IsOptional()
 	@ValidateNested()
-	@ApiPropertyOptional({ type: () => FilterOptionsDto })
-	filter?: FilterOptionsDto;
+	@ApiPropertyOptional({ type: () => ExamFilterOptionsDto })
+	filter?: ExamFilterOptionsDto;
 
-	@Type(() => SortOptionsDto)
+	@Type(() => ExamSortOptionsDto)
 	@IsOptional()
 	@ValidateNested()
-	@ApiPropertyOptional({ type: () => SortOptionsDto })
-	sortBy?: SortOptionsDto;
+	@ApiPropertyOptional({ type: () => ExamSortOptionsDto })
+	sortBy?: ExamSortOptionsDto;
 
 	@IsOptional()
 	@IsString()

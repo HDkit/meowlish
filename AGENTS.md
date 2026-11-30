@@ -103,6 +103,7 @@ Generated message types (`exam.AddTagDto`, `resource.CreateBlogRequest`, …) ar
 - **Request DTOs** use class-validator (`@IsString()`, `@IsOptional()`, `@IsInt()`, …) on every field, and `@Type(() => X)` + `@ValidateNested()` for nested objects. Extend `OffsetPaginationDto` / `CursorPaginationDto` from `@server/utils` for paginated lists instead of redeclaring `page`/`limit`/`sortBy`.
 - **Response DTOs** mark every field `@Expose()`. Responses are serialized through `@SerializeOptions({ type: ResDto })`, which strips anything not exposed. Use `strategy: 'exposeAll'` only for deeply nested read models.
 - **Gateway DTOs** also carry OpenAPI decorators (see below). Service-side DTOs don't need them.
+- **Gateway DTO class names must be unique across the gateway**, nested helper classes included (`ExamSortOptionsDto`, not a second `SortOptionsDto`). The OpenAPI schema is named after the class, so two classes with the same name share one schema and one of them silently overwrites the other. The gateway's `webpack.config.js` turns off module concatenation so webpack doesn't rename classes (which showed up as `get_presigned_url_req_dto_GetPresignedUrlDto`).
 
 ## API documentation (OpenAPI / Scalar at `/reference`)
 
