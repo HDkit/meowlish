@@ -45,6 +45,19 @@ describe('HydrateManyQueryHandler avatar variants', () => {
 		expect(fileService.getUrls).toHaveBeenCalledWith({ ids: ['file-a', 'file-b'] });
 	});
 
+	it('leaves out avatars file-service does not serve (e.g. still being verified)', async () => {
+		const { handler } = setup(
+			jest.fn(() => of({ urls: { 'file-a': 'https://cdn/public/a' }, variants: {} })),
+		);
+
+		const identities = await handler.execute(new HydrateManyQuery({ ids: ['a', 'b', 'c'] }));
+		expect(identities.map(i => i.avatarUrl)).toEqual([
+			'https://cdn/public/a',
+			undefined,
+			undefined,
+		]);
+	});
+
 	it('keeps raw file ids and no variants when file-service is down', async () => {
 		const { handler } = setup(jest.fn(() => throwError(() => new Error('unavailable'))));
 

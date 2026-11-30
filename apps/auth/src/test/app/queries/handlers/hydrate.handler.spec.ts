@@ -54,6 +54,14 @@ describe('HydrateQueryHandler avatar URLs', () => {
 		});
 	});
 
+	it('leaves the avatar out while file-service does not serve it (e.g. being verified)', async () => {
+		const { handler } = setup(jest.fn(() => of({ urls: {}, variants: {} })));
+
+		const identity = await handler.execute(new HydrateQuery({ id: 'someone-else' }));
+		expect(identity.avatarUrl).toBeUndefined();
+		expect(identity.avatarVariants).toEqual([]);
+	});
+
 	it('keeps the raw file id and no variants when file-service is down', async () => {
 		const { handler } = setup(jest.fn(() => throwError(() => new Error('unavailable'))));
 

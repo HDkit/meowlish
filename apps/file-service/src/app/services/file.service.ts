@@ -185,8 +185,8 @@ export class FileService implements OnModuleInit {
 		policy.setKey(id);
 		policy.setExpires(new Date(Date.now() + FileService.UPLOAD_URL_EXPIRY_SECONDS * 1000));
 		policy.setContentLengthRange(1, fileMetadata.fileSize);
-		// TODO: Find a way to actually enforce contentType with signed url
-		// DOES NOT ACTUALLY VALIDATE THE OBJECT CONTENT TYPE, JUST THE HEADER. CLIENT MUST PARSE CAREFULLY IG CUZ I DO NOT HAVE TIME FOR THIS YET
+		// Pins only the Content-Type header; the bytes are checked after the upload by
+		// ContentVerificationWorker, and the file isn't served until they match.
 		policy.setContentType(fileMetadata.contentType);
 
 		// Generate presigned POST
@@ -287,7 +287,7 @@ export class FileService implements OnModuleInit {
  * Keys of the `<Error>` entries of a DeleteObjects response. minio-js types each entry as
  * `{ Error }` but returns the error elements themselves, so accept both shapes.
  */
-function failedObjectKeys(results: unknown[]): string[] {
+export function failedObjectKeys(results: unknown[]): string[] {
 	return results.flatMap(entry => {
 		if (typeof entry !== 'object' || entry === null) return [];
 		const error: unknown = 'Error' in entry ? entry.Error : entry;

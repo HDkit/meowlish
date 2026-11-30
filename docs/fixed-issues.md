@@ -2,6 +2,14 @@
 
 What was fixed from [`backlog.md`](roadmap.md) (now [`roadmap.md`](roadmap.md)), and how. Newest first. Each entry says what was wrong, what changed (files), what it means for running systems, and how it is tested. The backlog row is deleted in the same commit as the fix.
 
+## Upload content type was not enforced (December 2026)
+
+- **Problem:** the presigned POST policy pinned only the `Content-Type` header, so any bytes could be uploaded under an allowed type (an HTML page as `image/png`) and were served from the bucket right away.
+- **Fix:** new uploads start `content_status = PENDING` (`files.content_status`, migration `20261130171415_file_content_status`) and `GetUrls` serves only `VERIFIED` files. MinIO's upload notification (`minio.object.created`) queues `verify-file-content` (`FileUploadedHandler`); `ContentVerificationWorker` (`apps/file-service/src/infra/jobs/content-verification.job.ts`, worker thread, queue `file-verification`) reads the first 16 bytes and checks them with `matchesDeclaredType` (`src/domain/content-signature.ts`, one signature per allowed type). A match marks the file `VERIFIED` and, for JPEG/PNG, queues its resized variants (the original is served as the placeholder meanwhile); a mismatch marks it `REJECTED` and deletes the object. A repeatable sweep re-queues pending uploads no event reported. auth's hydrate handlers now leave an unserved avatar out instead of returning its raw file id.
+- **Running systems:** the migration marks every existing row `VERIFIED` (they were already served); seeded system files are `VERIFIED`. Without `MINIO_NOTIFY_ARN` uploads are verified by the sweep, so a new upload can take up to ~1.5 min to get a URL. Right after an upload (well under a second with notifications) the file has no URL yet.
+- **Deploy:** file-service (migration first), then auth. Older callers simply see no URL for a pending file.
+- **Tests:** `apps/file-service/src/test/domain/content-signature.spec.ts` (each type accepted, spoofs rejected), `test/infra/jobs/content-verification.job.spec.ts` (verify, reject then delete, retry, not uploaded, sweep window), `test/app/events/handlers/file-uploaded.handler.spec.ts`, repository and variants specs (only verified files served/processed); auth `hydrate*.handler.spec.ts` (unserved avatar left out).
+
 ## Chat: a changed live URL needed a page reload (November 2026)
 
 - **Problem:** after `PATCH /chat/rooms/:roomId/schedule`, nobody in the room saw the new stream until they reloaded `/chat`: live saved the row and told no one. The frontend also kept the room it opened as a frozen copy, so even the moderator who changed the URL kept seeing the old one.

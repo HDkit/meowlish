@@ -21,10 +21,11 @@ async function main() {
 			data: batch,
 			skipDuplicates: true,
 		});
-		// createMany skips rows that already exist, so flag them explicitly (idempotent).
+		// createMany skips rows that already exist, so flag them explicitly (idempotent): platform
+		// media is trusted, so it is served without waiting for the verification worker.
 		await prisma.file.updateMany({
 			where: { id: { in: batch.map(r => r.id) } },
-			data: { isSystem: true },
+			data: { isSystem: true, contentStatus: 'VERIFIED' },
 		});
 	}
 }

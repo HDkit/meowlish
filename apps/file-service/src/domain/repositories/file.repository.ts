@@ -1,3 +1,4 @@
+import { FileContentStatus } from '../../enums/file-content-status.enum';
 import { FileMetadata } from '../../types/file-metadata.type';
 
 /** What URL building and object deletion need to know about a stored file. */
@@ -8,9 +9,10 @@ export interface StoredFile {
 	variantWidths: number[];
 }
 
-/** What variant generation needs to know about a file. */
-export interface VariantSource extends StoredFile {
+/** What content verification and variant generation need to know about a file. */
+export interface ProcessingSource extends StoredFile {
 	mimeType: string;
+	contentStatus: FileContentStatus;
 }
 
 export interface IFileRepository {
@@ -27,8 +29,19 @@ export interface IFileRepository {
 	lockOrphanedFiles(untouchedSince: Date, limit: number): Promise<StoredFile[]>;
 	/** Deletes the rows among `ids` that are still unreferenced and not system files. */
 	removeOrphaned(ids: string[]): Promise<void>;
+	/** The VERIFIED files among `ids` (pending and rejected ones are never served). */
 	getFilesPravicySettings(ids: string[]): Promise<StoredFile[]>;
-	findVariantSource(id: string): Promise<VariantSource | null>;
+	findForProcessing(id: string): Promise<ProcessingSource | null>;
+	/**
+	 * Moves a PENDING file to `status`. Returns false when it isn't PENDING (any more), so a
+	 * redelivered job doesn't act twice.
+	 */
+	settleContentStatus(
+		id: string,
+		status: FileContentStatus.Verified | FileContentStatus.Rejected,
+	): Promise<boolean>;
+	/** Ids of PENDING files last touched between `touchedAfter` and `touchedBefore`, oldest first. */
+	findPendingIds(touchedAfter: Date, touchedBefore: Date, limit: number): Promise<string[]>;
 	/**
 	 * Records the generated variants and the original's pixel size. Returns false when the row is
 	 * gone (deleted as an orphan meanwhile), so the caller can remove the objects it wrote.

@@ -7,7 +7,8 @@
  *
  * Reads the same env as the app (apps/file-service/.env fills in what the environment doesn't
  * set; POSTGRES_URL wins over POSTGRES_*). The running file-service processes the jobs, so it
- * must be up. Images it has processed have `width` set (even when too small for any copy), so a
+ * must be up. Only VERIFIED images are queued (unchecked uploads wait for the verification worker).
+ * Images it has processed have `width` set (even when too small for any copy), so a
  * re-run only queues what is still missing.
  */
 import {
@@ -16,6 +17,7 @@ import {
 } from '../src/app/services/image-variants';
 import { backfillImageVariants } from '../src/app/services/image-variants-backfill';
 import { config } from '../src/configs/config';
+import { FileContentStatus } from '../src/enums/file-content-status.enum';
 import { PrismaClient } from '@prisma-client/file';
 import { resolveDatabaseUrl } from '@server/database';
 import { Queue } from 'bullmq';
@@ -47,6 +49,7 @@ async function main(): Promise<void> {
 						await prisma.file.findMany({
 							where: {
 								mimeType: { in: [...VARIANT_SOURCE_MIME_TYPES] },
+								contentStatus: FileContentStatus.Verified,
 								width: null,
 								...(afterId ? { id: { gt: afterId } } : {}),
 							},

@@ -16,7 +16,7 @@ function getAllFiles(dir: string): string[] {
 	return files;
 }
 
-/** Rows for every file under `rootMediaDir`. All of them are platform media: `isSystem`. */
+/** Rows for every file under `rootMediaDir`. All of them are platform media: `isSystem`, verified. */
 export function buildSeedRows(rootMediaDir: string) {
 	const files = getAllFiles(rootMediaDir);
 	const data = files.map(filePath => {
@@ -31,6 +31,8 @@ export function buildSeedRows(rootMediaDir: string) {
 			refCount: 1,
 			isPublic: true,
 			isSystem: true,
+			// platform media is trusted: served without waiting for the verification worker
+			contentStatus: 'VERIFIED' as const,
 		};
 	});
 	return data;

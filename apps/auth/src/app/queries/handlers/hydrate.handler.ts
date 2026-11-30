@@ -36,7 +36,8 @@ export class HydrateQueryHandler implements IQueryHandler<HydrateQuery>, OnModul
 					this.fileService.getUrls({ ids: [identity.avatarUrl] }),
 				);
 				identity.avatarVariants = urlMap.variants[identity.avatarUrl]?.items ?? [];
-				identity.avatarUrl = urlMap.urls[identity.avatarUrl] ?? identity.avatarUrl;
+				// a file file-service doesn't serve (being verified, rejected, gone): no avatar, not a raw id
+				identity.avatarUrl = urlMap.urls[identity.avatarUrl];
 			} catch {
 				// Keep raw file ID if file service is unavailable
 			}

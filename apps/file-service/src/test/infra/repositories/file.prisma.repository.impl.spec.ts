@@ -1,3 +1,4 @@
+import { FileContentStatus } from '../../../enums/file-content-status.enum';
 import { FilePrismaRepositoryImpl } from '../../../infra/repositories/file.prisma.repository.impl';
 
 describe('FilePrismaRepositoryImpl.decrementRef', () => {
@@ -140,5 +141,62 @@ describe('FilePrismaRepositoryImpl.setVariants', () => {
 	it('reports a row deleted meanwhile instead of throwing', async () => {
 		const { repo } = setup(0);
 		await expect(repo.setVariants('gone', [320], { width: 400, height: 400 })).resolves.toBe(false);
+	});
+});
+
+describe('FilePrismaRepositoryImpl content status', () => {
+	it('serves only verified files', async () => {
+		const findMany = jest.fn().mockResolvedValue([]);
+		const repo = new FilePrismaRepositoryImpl({ tx: { file: { findMany: findMany } } } as never);
+		await repo.getFilesPravicySettings(['a']);
+		expect(findMany).toHaveBeenCalledWith(
+			expect.objectContaining({ where: { id: { in: ['a'] }, contentStatus: 'VERIFIED' } }),
+		);
+	});
+
+	it('settles only a pending file and reports whether it did', async () => {
+		const updateMany = jest
+			.fn()
+			.mockResolvedValueOnce({ count: 1 })
+			.mockResolvedValueOnce({ count: 0 });
+		const repo = new FilePrismaRepositoryImpl({
+			tx: { file: { updateMany: updateMany } },
+		} as never);
+		await expect(repo.settleContentStatus('a', FileContentStatus.Rejected)).resolves.toBe(true);
+		await expect(repo.settleContentStatus('a', FileContentStatus.Verified)).resolves.toBe(false);
+		expect(updateMany).toHaveBeenCalledWith({
+			where: { id: 'a', contentStatus: 'PENDING' },
+			data: { contentStatus: 'REJECTED' },
+		});
+	});
+
+	it('maps the stored status onto the domain enum', async () => {
+		const findUnique = jest.fn().mockResolvedValue({
+			id: 'a',
+			isPublic: true,
+			variantWidths: [],
+			mimeType: 'image/png',
+			contentStatus: 'REJECTED',
+		});
+		const repo = new FilePrismaRepositoryImpl({
+			tx: { file: { findUnique: findUnique } },
+		} as never);
+		await expect(repo.findForProcessing('a')).resolves.toMatchObject({
+			contentStatus: FileContentStatus.Rejected,
+		});
+	});
+
+	it('finds pending files in the given window, oldest first', async () => {
+		const findMany = jest.fn().mockResolvedValue([{ id: 'a' }]);
+		const repo = new FilePrismaRepositoryImpl({ tx: { file: { findMany: findMany } } } as never);
+		const after = new Date('2026-12-01T11:00:00Z');
+		const before = new Date('2026-12-01T11:59:30Z');
+		await expect(repo.findPendingIds(after, before, 10)).resolves.toEqual(['a']);
+		expect(findMany).toHaveBeenCalledWith({
+			where: { contentStatus: 'PENDING', updatedAt: { gt: after, lt: before } },
+			orderBy: { updatedAt: 'asc' },
+			take: 10,
+			select: { id: true },
+		});
 	});
 });

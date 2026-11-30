@@ -36,7 +36,8 @@ export class HydrateManyQueryHandler implements IQueryHandler<HydrateManyQuery>,
 				identities.forEach(i => {
 					if (!i.avatarUrl) return;
 					i.avatarVariants = urlMap.variants[i.avatarUrl]?.items ?? [];
-					i.avatarUrl = urlMap.urls[i.avatarUrl] ?? i.avatarUrl;
+					// a file file-service doesn't serve (being verified, rejected, gone): no avatar
+					i.avatarUrl = urlMap.urls[i.avatarUrl];
 				});
 			} catch {
 				// Keep raw file IDs if file service is unavailable

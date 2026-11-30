@@ -1,4 +1,5 @@
 import { IntegrationEventHandlers } from './app/events/handlers';
+import { FILE_VERIFICATION_QUEUE } from './app/services/file-verification';
 import { FileService } from './app/services/file.service';
 import { IMAGE_VARIANTS_QUEUE } from './app/services/image-variants';
 import { bullConfig } from './configs/bullmq.config';
@@ -6,6 +7,7 @@ import { config } from './configs/config';
 import { minioConfig } from './configs/minio.config';
 import { rmqSubConfig } from './configs/rmq.sub.config';
 import { IFileRepositoryToken } from './domain/repositories/file.repository';
+import { PendingFilesSweepScheduler } from './infra/jobs/content-verification.job';
 import { OrphanCleanupScheduler } from './infra/jobs/orphan-cleanup.job';
 import { FilePrismaRepositoryImpl } from './infra/repositories/file.prisma.repository.impl';
 import { FileController } from './presentation/controllers/file.controller';
@@ -82,6 +84,11 @@ const rmqSubModule = RabbitMQModule.forRootAsync({
 			processors: [{ path: join(__dirname, 'worker.js'), useWorkerThreads: true }],
 		}),
 		BullModule.registerQueue({
+			name: FILE_VERIFICATION_QUEUE,
+			// upload content checks run in a worker thread (verification-worker.ts, its own bundle)
+			processors: [{ path: join(__dirname, 'verification-worker.js'), useWorkerThreads: true }],
+		}),
+		BullModule.registerQueue({
 			name: IMAGE_VARIANTS_QUEUE,
 			// Image resizing runs in forked child processes (image-worker.ts, its own bundle), not a
 			// worker thread: native decoding that crashes or balloons memory takes down only the child.
@@ -97,6 +104,7 @@ const rmqSubModule = RabbitMQModule.forRootAsync({
 		FileService,
 		...IntegrationEventHandlers,
 		OrphanCleanupScheduler,
+		PendingFilesSweepScheduler,
 		{
 			provide: IFileRepositoryToken,
 			useClass: FilePrismaRepositoryImpl,

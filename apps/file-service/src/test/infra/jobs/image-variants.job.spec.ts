@@ -1,3 +1,4 @@
+import { FileContentStatus } from '../../../enums/file-content-status.enum';
 import { ImageVariantsWorker } from '../../../infra/jobs/image-variants.job';
 import sharp from 'sharp';
 import { Readable } from 'stream';
@@ -13,7 +14,12 @@ describe('ImageVariantsWorker', () => {
 	const setup = async (
 		options: {
 			original?: Buffer | 'missing';
-			file?: { mimeType: string; isPublic: boolean; variantWidths: number[] } | null;
+			file?: {
+				mimeType: string;
+				isPublic: boolean;
+				variantWidths: number[];
+				contentStatus?: FileContentStatus;
+			} | null;
 			saved?: boolean;
 		} = {},
 	) => {
@@ -23,7 +29,11 @@ describe('ImageVariantsWorker', () => {
 				{ mimeType: 'image/png', isPublic: true, variantWidths: [] }
 			:	options.file;
 		const repo = {
-			findVariantSource: jest.fn().mockResolvedValue(file && { id: 'f1', ...file }),
+			findForProcessing: jest
+				.fn()
+				.mockResolvedValue(
+					file && { id: 'f1', contentStatus: FileContentStatus.Verified, ...file },
+				),
 			setVariants: jest.fn().mockResolvedValue(options.saved ?? true),
 		};
 		const written = new Map<string, { bucket: string; data: Buffer; meta: unknown }>();
@@ -97,6 +107,24 @@ describe('ImageVariantsWorker', () => {
 			'a file that already has variants',
 			{ mimeType: 'image/png', isPublic: true, variantWidths: [320] },
 		],
+		[
+			'a file whose content was not checked yet',
+			{
+				mimeType: 'image/png',
+				isPublic: true,
+				variantWidths: [],
+				contentStatus: FileContentStatus.Pending,
+			},
+		],
+		[
+			'a rejected file',
+			{
+				mimeType: 'image/png',
+				isPublic: true,
+				variantWidths: [],
+				contentStatus: FileContentStatus.Rejected,
+			},
+		],
 	])('does nothing for %s', async (_name, file) => {
 		const { worker, minio } = await setup({ file: file });
 		await worker.generate('f1');
@@ -119,7 +147,7 @@ describe('ImageVariantsWorker', () => {
 	it('ignores other job names and rejects a job without a file id', async () => {
 		const { worker, repo } = await setup();
 		await worker.process({ name: 'something-else', data: { fileId: 'f1' } });
-		expect(repo.findVariantSource).not.toHaveBeenCalled();
+		expect(repo.findForProcessing).not.toHaveBeenCalled();
 		await expect(worker.process({ name: 'generate-image-variants', data: {} })).rejects.toThrow();
 	});
 });

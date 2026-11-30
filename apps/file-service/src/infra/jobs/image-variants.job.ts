@@ -11,6 +11,7 @@ import {
 	type IFileRepository,
 	IFileRepositoryToken,
 } from '../../domain/repositories/file.repository';
+import { FileContentStatus } from '../../enums/file-content-status.enum';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppLoggerService } from '@server/logger';
 import { type ThreadedJob, type ThreadedJobHandler, validatePayload } from '@server/utils';
@@ -53,8 +54,10 @@ export class ImageVariantsWorker implements ThreadedJobHandler {
 	}
 
 	async generate(fileId: string): Promise<void> {
-		const file = await this.fileRepository.findVariantSource(fileId);
-		if (!file || file.variantWidths.length > 0) return;
+		const file = await this.fileRepository.findForProcessing(fileId);
+		// only files whose bytes were checked (`ContentVerificationWorker`), once
+		if (!file || file.contentStatus !== FileContentStatus.Verified) return;
+		if (file.variantWidths.length > 0) return;
 		if (!VARIANT_SOURCE_MIME_TYPES.includes(file.mimeType)) return;
 		const bucket = file.isPublic ? FileService.PUBLIC_BUCKET : FileService.PRIVATE_BUCKET;
 

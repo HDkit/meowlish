@@ -1,13 +1,20 @@
 import {
 	IFileRepository,
+	type ProcessingSource,
 	type StoredFile,
-	type VariantSource,
 } from '../../domain/repositories/file.repository';
+import { FileContentStatus } from '../../enums/file-content-status.enum';
 import { FileMetadata } from '../../types/file-metadata.type';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { TransactionalAdapterPrisma } from '@nestjs-cls/transactional-adapter-prisma';
 import { Injectable } from '@nestjs/common';
-import { PrismaClient } from '@prisma-client/file';
+import { PrismaClient, FileContentStatus as PrismaFileContentStatus } from '@prisma-client/file';
+
+const CONTENT_STATUS_FROM_DB: Record<PrismaFileContentStatus, FileContentStatus> = {
+	PENDING: FileContentStatus.Pending,
+	VERIFIED: FileContentStatus.Verified,
+	REJECTED: FileContentStatus.Rejected,
+};
 
 @Injectable()
 export class FilePrismaRepositoryImpl implements IFileRepository {
@@ -78,16 +85,47 @@ export class FilePrismaRepositoryImpl implements IFileRepository {
 
 	async getFilesPravicySettings(ids: string[]): Promise<StoredFile[]> {
 		return await this.txHost.tx.file.findMany({
-			where: { id: { in: ids } },
+			where: { id: { in: ids }, contentStatus: FileContentStatus.Verified },
 			select: { id: true, isPublic: true, variantWidths: true },
 		});
 	}
 
-	async findVariantSource(id: string): Promise<VariantSource | null> {
-		return await this.txHost.tx.file.findUnique({
+	async findForProcessing(id: string): Promise<ProcessingSource | null> {
+		const file = await this.txHost.tx.file.findUnique({
 			where: { id: id },
-			select: { id: true, isPublic: true, variantWidths: true, mimeType: true },
+			select: {
+				id: true,
+				isPublic: true,
+				variantWidths: true,
+				mimeType: true,
+				contentStatus: true,
+			},
 		});
+		return file && { ...file, contentStatus: CONTENT_STATUS_FROM_DB[file.contentStatus] };
+	}
+
+	async settleContentStatus(
+		id: string,
+		status: FileContentStatus.Verified | FileContentStatus.Rejected,
+	): Promise<boolean> {
+		const { count } = await this.txHost.tx.file.updateMany({
+			where: { id: id, contentStatus: FileContentStatus.Pending },
+			data: { contentStatus: status },
+		});
+		return count > 0;
+	}
+
+	async findPendingIds(touchedAfter: Date, touchedBefore: Date, limit: number): Promise<string[]> {
+		const rows = await this.txHost.tx.file.findMany({
+			where: {
+				contentStatus: FileContentStatus.Pending,
+				updatedAt: { gt: touchedAfter, lt: touchedBefore },
+			},
+			orderBy: { updatedAt: 'asc' },
+			take: limit,
+			select: { id: true },
+		});
+		return rows.map(r => r.id);
 	}
 
 	async setVariants(
