@@ -103,17 +103,34 @@ describe('FileService.removeObjects', () => {
 		const service = new FileService(minio as never, {} as never, config as never);
 		return { minio: minio, service: service };
 	};
+	/** Every key a file could have: the original and each current variant width. */
+	const keysOf = (id: string) => [id, `${id}/w320.webp`, `${id}/w640.webp`, `${id}/w1280.webp`];
 	const files = [
-		{ id: 'pub', isPublic: true },
-		{ id: 'priv', isPublic: false },
-		{ id: 'priv2', isPublic: false },
+		{ id: 'pub', isPublic: true, variantWidths: [320, 640] },
+		{ id: 'priv', isPublic: false, variantWidths: [] },
+		{ id: 'priv2', isPublic: false, variantWidths: [] },
 	];
 
-	it('deletes each object from its bucket and reports every id as removed', async () => {
+	it('deletes each original and its variants from its bucket and reports every id as removed', async () => {
 		const { minio, service } = setup();
 		await expect(service.removeObjects(files)).resolves.toEqual(['pub', 'priv', 'priv2']);
-		expect(minio.removeObjects).toHaveBeenCalledWith('public', ['pub']);
-		expect(minio.removeObjects).toHaveBeenCalledWith('private', ['priv', 'priv2']);
+		expect(minio.removeObjects).toHaveBeenCalledWith('public', keysOf('pub'));
+		expect(minio.removeObjects).toHaveBeenCalledWith('private', [
+			...keysOf('priv'),
+			...keysOf('priv2'),
+		]);
+	});
+
+	it('also deletes recorded variants of widths no longer generated', async () => {
+		const { minio, service } = setup();
+		await service.removeObjects([{ id: 'old', isPublic: true, variantWidths: [480] }]);
+		expect(minio.removeObjects).toHaveBeenCalledWith('public', [
+			'old',
+			'old/w480.webp',
+			'old/w320.webp',
+			'old/w640.webp',
+			'old/w1280.webp',
+		]);
 	});
 
 	it('leaves out the ids whose delete the storage rejected', async () => {
@@ -127,9 +144,14 @@ describe('FileService.removeObjects', () => {
 		await expect(service.removeObjects(files)).resolves.toEqual(['pub']);
 	});
 
+	it('keeps a file whose original was deleted but one of its variants was not', async () => {
+		const { service } = setup({ public: [{ Code: 'InternalError', Key: 'pub/w640.webp' }] });
+		await expect(service.removeObjects(files)).resolves.toEqual(['priv', 'priv2']);
+	});
+
 	it('skips a bucket with nothing to delete', async () => {
 		const { minio, service } = setup();
-		await service.removeObjects([{ id: 'pub', isPublic: true }]);
+		await service.removeObjects([{ id: 'pub', isPublic: true, variantWidths: [] }]);
 		expect(minio.removeObjects).toHaveBeenCalledTimes(1);
 	});
 
@@ -137,6 +159,55 @@ describe('FileService.removeObjects', () => {
 		const { minio, service } = setup();
 		minio.removeObjects.mockRejectedValueOnce(new Error('minio down'));
 		await expect(service.removeObjects(files)).rejects.toThrow('minio down');
+	});
+});
+
+describe('FileService.getFilesUrls', () => {
+	const setup = (rows: { id: string; isPublic: boolean; variantWidths: number[] }[]) => {
+		const repo = { getFilesPravicySettings: jest.fn().mockResolvedValue(rows) };
+		const config = {
+			getOrThrow: jest.fn((key: string) =>
+				key === 'env' ? 'development' : { publicUrl: 'https://cdn.test/' },
+			),
+		};
+		const signing = {
+			presignedGetObject: jest.fn((bucket: string, key: string, expiry: number) =>
+				Promise.resolve(`signed:${bucket}/${key}?${expiry}`),
+			),
+		};
+		const service = new FileService({} as never, repo as never, config as never);
+		Object.assign(service, { signingClient: signing });
+		return { service: service, signing: signing };
+	};
+
+	it('returns public originals and their variants as plain URLs, narrowest first', async () => {
+		const { service, signing } = setup([
+			{ id: 'img', isPublic: true, variantWidths: [1280, 320] },
+			{ id: 'pdf', isPublic: true, variantWidths: [] },
+		]);
+		await expect(service.getFilesUrls(['img', 'pdf'])).resolves.toEqual({
+			urls: { img: 'https://cdn.test/public/img', pdf: 'https://cdn.test/public/pdf' },
+			variants: {
+				img: [
+					{ width: 320, url: 'https://cdn.test/public/img/w320.webp' },
+					{ width: 1280, url: 'https://cdn.test/public/img/w1280.webp' },
+				],
+			},
+		});
+		expect(signing.presignedGetObject).not.toHaveBeenCalled();
+	});
+
+	it('presigns every private variant separately for 5 minutes', async () => {
+		const { service } = setup([{ id: 'p', isPublic: false, variantWidths: [640] }]);
+		await expect(service.getFilesUrls(['p'])).resolves.toEqual({
+			urls: { p: 'signed:private/p?300' },
+			variants: { p: [{ width: 640, url: 'signed:private/p/w640.webp?300' }] },
+		});
+	});
+
+	it('leaves unknown ids out', async () => {
+		const { service } = setup([]);
+		await expect(service.getFilesUrls(['missing'])).resolves.toEqual({ urls: {}, variants: {} });
 	});
 });
 

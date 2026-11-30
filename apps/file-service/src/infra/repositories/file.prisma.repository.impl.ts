@@ -1,9 +1,20 @@
-import { IFileRepository } from '../../domain/repositories/file.repository';
+import {
+	IFileRepository,
+	type ProcessingSource,
+	type StoredFile,
+} from '../../domain/repositories/file.repository';
+import { FileContentStatus } from '../../enums/file-content-status.enum';
 import { FileMetadata } from '../../types/file-metadata.type';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { TransactionalAdapterPrisma } from '@nestjs-cls/transactional-adapter-prisma';
 import { Injectable } from '@nestjs/common';
-import { PrismaClient } from '@prisma-client/file';
+import { PrismaClient, FileContentStatus as PrismaFileContentStatus } from '@prisma-client/file';
+
+const CONTENT_STATUS_FROM_DB: Record<PrismaFileContentStatus, FileContentStatus> = {
+	PENDING: FileContentStatus.Pending,
+	VERIFIED: FileContentStatus.Verified,
+	REJECTED: FileContentStatus.Rejected,
+};
 
 @Injectable()
 export class FilePrismaRepositoryImpl implements IFileRepository {
@@ -48,17 +59,21 @@ export class FilePrismaRepositoryImpl implements IFileRepository {
 		});
 	}
 
-	async lockOrphanedFiles(
-		untouchedSince: Date,
-		limit: number,
-	): Promise<{ id: string; isPublic: boolean }[]> {
+	async lockOrphanedFiles(untouchedSince: Date, limit: number): Promise<StoredFile[]> {
 		// `updatedAt` is a UTC timestamp without time zone, so compare against the UTC wall time.
-		return await this.txHost.tx.$queryRaw<{ id: string; isPublic: boolean }[]>`
-			SELECT "id", "isPublic" FROM "files"
+		const rows = await this.txHost.tx.$queryRaw<
+			{ id: string; isPublic: boolean; variantWidths: number[] | null }[]
+		>`
+			SELECT "id", "isPublic", "variant_widths" AS "variantWidths" FROM "files"
 			WHERE "ref_count" <= 0 AND "is_system" = false
 				AND "updatedAt" < ${untouchedSince.toISOString()}::timestamp
 			ORDER BY "updatedAt"
 			LIMIT ${limit} FOR UPDATE SKIP LOCKED`;
+		return rows.map(r => ({
+			id: r.id,
+			isPublic: r.isPublic,
+			variantWidths: r.variantWidths ?? [],
+		}));
 	}
 
 	async removeOrphaned(ids: string[]): Promise<void> {
@@ -68,11 +83,67 @@ export class FilePrismaRepositoryImpl implements IFileRepository {
 		});
 	}
 
-	async getFilesPravicySettings(ids: string[]): Promise<{ id: string; isPublic: boolean }[]> {
+	async getFilesPravicySettings(ids: string[]): Promise<StoredFile[]> {
 		return await this.txHost.tx.file.findMany({
-			where: { id: { in: ids } },
-			select: { id: true, isPublic: true },
+			where: { id: { in: ids }, contentStatus: FileContentStatus.Verified },
+			select: { id: true, isPublic: true, variantWidths: true },
 		});
+	}
+
+	async findForProcessing(id: string): Promise<ProcessingSource | null> {
+		const file = await this.txHost.tx.file.findUnique({
+			where: { id: id },
+			select: {
+				id: true,
+				isPublic: true,
+				variantWidths: true,
+				mimeType: true,
+				contentStatus: true,
+			},
+		});
+		return file && { ...file, contentStatus: CONTENT_STATUS_FROM_DB[file.contentStatus] };
+	}
+
+	async settleContentStatus(
+		id: string,
+		status: FileContentStatus.Verified | FileContentStatus.Rejected,
+	): Promise<boolean> {
+		const { count } = await this.txHost.tx.file.updateMany({
+			where: { id: id, contentStatus: FileContentStatus.Pending },
+			data: { contentStatus: status },
+		});
+		return count > 0;
+	}
+
+	async findPendingIds(touchedAfter: Date, touchedBefore: Date, limit: number): Promise<string[]> {
+		const rows = await this.txHost.tx.file.findMany({
+			where: {
+				contentStatus: FileContentStatus.Pending,
+				updatedAt: { gt: touchedAfter, lt: touchedBefore },
+			},
+			orderBy: { updatedAt: 'asc' },
+			take: limit,
+			select: { id: true },
+		});
+		return rows.map(r => r.id);
+	}
+
+	async setVariants(
+		id: string,
+		variantWidths: number[],
+		size: { width: number; height: number },
+	): Promise<boolean> {
+		// updateMany: a deleted row is a 0 count, not a P2025 error. (`@updatedAt` moves, which
+		// only matters for orphans; processing runs right after the upload anyway.)
+		const { count } = await this.txHost.tx.file.updateMany({
+			where: { id: id },
+			data: {
+				variantWidths: variantWidths,
+				width: size.width,
+				height: size.height,
+			},
+		});
+		return count > 0;
 	}
 
 	async findIdsUploadedBy(ids: string[], userId: string): Promise<string[]> {

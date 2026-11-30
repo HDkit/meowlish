@@ -1,11 +1,14 @@
 import { IntegrationEventHandlers } from './app/events/handlers';
+import { FILE_VERIFICATION_QUEUE } from './app/services/file-verification';
 import { FileService } from './app/services/file.service';
+import { IMAGE_VARIANTS_QUEUE } from './app/services/image-variants';
 import { bullConfig } from './configs/bullmq.config';
 import { config } from './configs/config';
 import { minioConfig } from './configs/minio.config';
 import { rmqSubConfig } from './configs/rmq.sub.config';
 import { IFileRepositoryToken } from './domain/repositories/file.repository';
-import { OrphanCleanupScheduler, OrphanCleanupWorker } from './infra/jobs/orphan-cleanup.job';
+import { PendingFilesSweepScheduler } from './infra/jobs/content-verification.job';
+import { OrphanCleanupScheduler } from './infra/jobs/orphan-cleanup.job';
 import { FilePrismaRepositoryImpl } from './infra/repositories/file.prisma.repository.impl';
 import { FileController } from './presentation/controllers/file.controller';
 import { RabbitMQModule } from '@golevelup/nestjs-rabbitmq';
@@ -28,6 +31,7 @@ import {
 } from '@server/utils';
 import { ClsGuard, ClsModule } from 'nestjs-cls';
 import { NestMinioModule } from 'nestjs-minio';
+import { join } from 'path';
 
 const databaseModule = DatabaseModule.forRoot(PrismaClient);
 // shared with MessagingModule so OutboxRelay can resolve AmqpConnectionManager
@@ -74,7 +78,24 @@ const rmqSubModule = RabbitMQModule.forRootAsync({
 			],
 		}),
 		BullModule.forRootAsync({ inject: [ConfigService], useFactory: bullConfig }),
-		BullModule.registerQueue({ name: 'file' }),
+		BullModule.registerQueue({
+			name: 'file',
+			// jobs run in a worker thread (worker.ts, its own bundle next to main.js)
+			processors: [{ path: join(__dirname, 'worker.js'), useWorkerThreads: true }],
+		}),
+		BullModule.registerQueue({
+			name: FILE_VERIFICATION_QUEUE,
+			// upload content checks run in a worker thread (verification-worker.ts, its own bundle)
+			processors: [{ path: join(__dirname, 'verification-worker.js'), useWorkerThreads: true }],
+		}),
+		BullModule.registerQueue({
+			name: IMAGE_VARIANTS_QUEUE,
+			// Image resizing runs in forked child processes (image-worker.ts, its own bundle), not a
+			// worker thread: native decoding that crashes or balloons memory takes down only the child.
+			processors: [
+				{ path: join(__dirname, 'image-worker.js'), useWorkerThreads: false, concurrency: 2 },
+			],
+		}),
 		rmqSubModule,
 		NestMinioModule.registerAsync({ inject: [ConfigService], useFactory: minioConfig }),
 		LoggerModule.forRoot({ appName: 'FileModule' }),
@@ -83,7 +104,7 @@ const rmqSubModule = RabbitMQModule.forRootAsync({
 		FileService,
 		...IntegrationEventHandlers,
 		OrphanCleanupScheduler,
-		OrphanCleanupWorker,
+		PendingFilesSweepScheduler,
 		{
 			provide: IFileRepositoryToken,
 			useClass: FilePrismaRepositoryImpl,

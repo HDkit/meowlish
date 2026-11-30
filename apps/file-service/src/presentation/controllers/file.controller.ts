@@ -31,8 +31,13 @@ export class FileController implements file.FileServiceController {
 
 	@SerializeOptions({ type: UrlsDto, strategy: 'exposeAll' })
 	async getUrls(@Payload() request: GetUrlsDto): Promise<UrlsDto> {
-		const urls = await this.fileService.getFilesUrls(request.ids);
-		return { urls: urls };
+		const { urls, variants } = await this.fileService.getFilesUrls(request.ids);
+		return {
+			urls: urls,
+			variants: Object.fromEntries(
+				Object.entries(variants).map(([id, items]) => [id, { items: items }]),
+			),
+		};
 	}
 
 	@SerializeOptions({ type: FilesOwnershipDto })

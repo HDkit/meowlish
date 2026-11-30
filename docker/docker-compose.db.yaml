@@ -55,6 +55,17 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio123}
       MINIO_BROWSER_REDIRECT_URL: https://meowlish.servebeer.com/minio
+      # Publishes uploads to RabbitMQ (target id PRIMARY => arn:minio:sqs::PRIMARY:amqp, the
+      # file-service's MINIO_NOTIFY_ARN), which then generates the images' resized variants.
+      # Events wait in QUEUE_DIR while RabbitMQ is unreachable.
+      MINIO_NOTIFY_AMQP_ENABLE_PRIMARY: "on"
+      MINIO_NOTIFY_AMQP_URL_PRIMARY: amqp://${RABBITMQ_USER:-user}:${RABBITMQ_PASSWORD:-password}@rabbit-mq:5672
+      MINIO_NOTIFY_AMQP_EXCHANGE_PRIMARY: eventbus
+      MINIO_NOTIFY_AMQP_EXCHANGE_TYPE_PRIMARY: topic
+      MINIO_NOTIFY_AMQP_ROUTING_KEY_PRIMARY: minio.object.created
+      MINIO_NOTIFY_AMQP_DURABLE_PRIMARY: "on"
+      MINIO_NOTIFY_AMQP_DELIVERY_MODE_PRIMARY: "2"
+      MINIO_NOTIFY_AMQP_QUEUE_DIR_PRIMARY: /data/.notify-queue
     ports:
       - "${INFRA_BIND_ADDRESS:-127.0.0.1}:${MINIO_PORT:-9000}:9000"
       - "${INFRA_BIND_ADDRESS:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"

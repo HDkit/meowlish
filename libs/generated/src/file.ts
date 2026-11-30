@@ -40,11 +40,30 @@ export interface GetUrlsDto {
 
 export interface UrlsDto {
   urls: { [key: string]: string };
+  /**
+   * Smaller copies of image files, keyed by file id. Files without variants (not images, not
+   * processed yet, or too small to need any) are left out; use `urls` for those.
+   */
+  variants: { [key: string]: ImageVariants };
 }
 
 export interface UrlsDto_UrlsEntry {
   key: string;
   value: string;
+}
+
+export interface UrlsDto_VariantsEntry {
+  key: string;
+  value: ImageVariants | undefined;
+}
+
+export interface ImageVariant {
+  width: number;
+  url: string;
+}
+
+export interface ImageVariants {
+  items: ImageVariant[];
 }
 
 export interface CheckFilesOwnedByDto {
@@ -339,13 +358,16 @@ export const GetUrlsDto: MessageFns<GetUrlsDto> = {
 };
 
 function createBaseUrlsDto(): UrlsDto {
-  return { urls: {} };
+  return { urls: {}, variants: {} };
 }
 
 export const UrlsDto: MessageFns<UrlsDto> = {
   encode(message: UrlsDto, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
     globalThis.Object.entries(message.urls).forEach(([key, value]: [string, string]) => {
       UrlsDto_UrlsEntry.encode({ key: key as any, value }, writer.uint32(10).fork()).join();
+    });
+    globalThis.Object.entries(message.variants).forEach(([key, value]: [string, ImageVariants]) => {
+      UrlsDto_VariantsEntry.encode({ key: key as any, value }, writer.uint32(18).fork()).join();
     });
     return writer;
   },
@@ -371,6 +393,17 @@ export const UrlsDto: MessageFns<UrlsDto> = {
             const entry1 = UrlsDto_UrlsEntry.decode(reader, reader.uint32());
             if (entry1.value !== undefined) {
               message.urls[entry1.key] = entry1.value;
+            }
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            const entry2 = UrlsDto_VariantsEntry.decode(reader, reader.uint32());
+            if (entry2.value !== undefined) {
+              message.variants[entry2.key] = entry2.value;
             }
             continue;
           }
@@ -429,6 +462,166 @@ export const UrlsDto_UrlsEntry: MessageFns<UrlsDto_UrlsEntry> = {
             }
 
             message.value = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseUrlsDto_VariantsEntry(): UrlsDto_VariantsEntry {
+  return { key: "", value: undefined };
+}
+
+export const UrlsDto_VariantsEntry: MessageFns<UrlsDto_VariantsEntry> = {
+  encode(message: UrlsDto_VariantsEntry, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.key !== "") {
+      writer.uint32(10).string(message.key);
+    }
+    if (message.value !== undefined) {
+      ImageVariants.encode(message.value, writer.uint32(18).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): UrlsDto_VariantsEntry {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseUrlsDto_VariantsEntry();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.key = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.value = ImageVariants.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseImageVariant(): ImageVariant {
+  return { width: 0, url: "" };
+}
+
+export const ImageVariant: MessageFns<ImageVariant> = {
+  encode(message: ImageVariant, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.width !== 0) {
+      writer.uint32(8).int32(message.width);
+    }
+    if (message.url !== "") {
+      writer.uint32(18).string(message.url);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ImageVariant {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseImageVariant();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.width = reader.int32();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.url = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseImageVariants(): ImageVariants {
+  return { items: [] };
+}
+
+export const ImageVariants: MessageFns<ImageVariants> = {
+  encode(message: ImageVariants, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.items) {
+      ImageVariant.encode(v!, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ImageVariants {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseImageVariants();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.items.push(ImageVariant.decode(reader, reader.uint32()));
             continue;
           }
         }

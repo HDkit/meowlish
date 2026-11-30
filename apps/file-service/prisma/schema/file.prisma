@@ -10,7 +10,24 @@ model File {
   uploadedBy String? @map("uploaded_by")
   // Platform-owned media (seeded content). Only these rows are exempt from orphan cleanup.
   isSystem  Boolean  @default(false) @map("is_system")
+  // Whether the uploaded bytes match `mimeType` (checked by the verification worker). Only VERIFIED
+  // files get URLs or image variants.
+  contentStatus FileContentStatus @default(PENDING) @map("content_status")
+  // Widths of the resized WebP copies stored at `<id>/w<width>.webp` (images only).
+  variantWidths Int[] @default([]) @map("variant_widths")
+  // Pixel size of the original image, set when its variants are generated.
+  width     Int?
+  height    Int?
 
   @@index([uploadedBy])
+  @@index([contentStatus, updatedAt])
   @@map("files")
+}
+
+enum FileContentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+
+  @@map("file_content_status")
 }

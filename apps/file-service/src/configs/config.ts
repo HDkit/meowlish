@@ -26,6 +26,9 @@ const objStorageVarsSchema = z.object({
 		.transform(v => (v === undefined ? undefined : v === 'true')),
 	// browser-facing base for public objects, e.g. https://cdn.example.com or http://localhost:9000
 	publicUrl: z.preprocess(v => (v === '' ? undefined : v), z.url().optional()),
+	// MinIO notification target that forwards uploads to RabbitMQ (e.g. arn:minio:sqs::PRIMARY:amqp);
+	// unset => no image variants are generated
+	notifyArn: z.preprocess(v => (v === '' ? undefined : v), z.string().optional()),
 });
 
 const mqSchema = z.object({
@@ -79,6 +82,7 @@ const loadEnv = (): DeepStringify<IEnvVars> => ({
 		password: process.env.MINIO_PASSWORD,
 		useSSL: process.env.MINIO_USE_SSL,
 		publicUrl: process.env.MINIO_PUBLIC_URL,
+		notifyArn: process.env.MINIO_NOTIFY_ARN,
 	},
 	messageQueue: {
 		host: process.env.RMQ_HOST,

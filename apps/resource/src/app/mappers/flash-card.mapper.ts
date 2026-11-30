@@ -10,6 +10,7 @@ export const toFlashCardReadModel = (entity: FlashCard): FlashCardReadModel => (
 	// the file's URL replaces this when the card has an image file (`CardImageUrlService`)
 	image: entity.imageFileId ? undefined : (entity.image ?? undefined),
 	imageFileId: entity.imageFileId ?? undefined,
+	imageVariants: [],
 	partOfSpeech: entity.partOfSpeech ?? undefined,
 	pronunciation: entity.pronunciation ?? undefined,
 	examples: entity.examples,

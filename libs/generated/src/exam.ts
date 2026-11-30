@@ -10,9 +10,16 @@ import type { handleUnaryCall, Metadata, UntypedServiceImplementation } from "@g
 import { GrpcMethod, GrpcStreamMethod } from "@nestjs/microservices";
 import { wrappers } from "protobufjs";
 import { Observable } from "rxjs";
+import { ImageVariant } from "./file";
 import { Empty } from "./google/protobuf/empty";
 import { Timestamp } from "./google/protobuf/timestamp";
 import { BoolValue, DoubleValue, Int32Value, StringValue } from "./google/protobuf/wrappers";
+
+/** A file to show, with the resized copies file-service made if it is an image (narrowest first). */
+export interface FileAsset {
+  url: string;
+  variants: ImageVariant[];
+}
 
 /** Request */
 export interface CreateExamDto {
@@ -313,6 +320,8 @@ export interface DetailedAttemptReviewData_SectionReviewData {
   type: string;
   sections: DetailedAttemptReviewData_SectionReviewData[];
   questions: DetailedAttemptReviewData_SectionReviewData_QuestionReviewData[];
+  /** file_urls with their image variants, in the same order */
+  files: FileAsset[];
 }
 
 export interface DetailedAttemptReviewData_SectionReviewData_QuestionReviewData {
@@ -324,6 +333,8 @@ export interface DetailedAttemptReviewData_SectionReviewData_QuestionReviewData 
   choices: DetailedAttemptReviewData_SectionReviewData_QuestionReviewData_ChoiceReviewData[];
   tags: string[];
   points: number;
+  /** file_urls with their image variants, in the same order */
+  files: FileAsset[];
 }
 
 export interface DetailedAttemptReviewData_SectionReviewData_QuestionReviewData_ChoiceReviewData {
@@ -363,6 +374,8 @@ export interface AttemptSavedData_AttemptSectionData {
   type: string;
   sections: AttemptSavedData_AttemptSectionData[];
   questions: AttemptSavedData_AttemptSectionData_AttemptQuestionData[];
+  /** file_urls with their image variants, in the same order */
+  files: FileAsset[];
 }
 
 export interface AttemptSavedData_AttemptSectionData_AttemptQuestionData {
@@ -372,6 +385,8 @@ export interface AttemptSavedData_AttemptSectionData_AttemptQuestionData {
   order: number;
   fileUrls: string[];
   choices: AttemptSavedData_AttemptSectionData_AttemptQuestionData_AttemptChoiceData[];
+  /** file_urls with their image variants, in the same order */
+  files: FileAsset[];
 }
 
 export interface AttemptSavedData_AttemptSectionData_AttemptQuestionData_AttemptChoiceData {
@@ -462,11 +477,15 @@ export interface DetailedQuestionInfo {
   explanation: string;
   points: number;
   fileUrls: string[];
+  /** file_urls with their image variants, in the same order */
+  files: FileAsset[];
 }
 
 export interface DetailedQuestionInfo_SectionContext {
   content?: string | undefined;
   fileUrls: string[];
+  /** file_urls with their image variants, in the same order */
+  files: FileAsset[];
 }
 
 export interface GetExamStatsDto {
@@ -783,6 +802,63 @@ wrappers[".google.protobuf.Timestamp"] = {
     return new Date(message.seconds * 1000 + message.nanos / 1e6);
   },
 } as any;
+
+function createBaseFileAsset(): FileAsset {
+  return { url: "", variants: [] };
+}
+
+export const FileAsset: MessageFns<FileAsset> = {
+  encode(message: FileAsset, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.url !== "") {
+      writer.uint32(10).string(message.url);
+    }
+    for (const v of message.variants) {
+      ImageVariant.encode(v!, writer.uint32(18).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): FileAsset {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseFileAsset();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.url = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.variants.push(ImageVariant.decode(reader, reader.uint32()));
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
 
 function createBaseCreateExamDto(): CreateExamDto {
   return { createdBy: undefined, title: undefined, description: undefined, duration: undefined };
@@ -3605,7 +3681,7 @@ export const DetailedAttemptReviewData_AttemptReviewResponse: MessageFns<
 };
 
 function createBaseDetailedAttemptReviewData_SectionReviewData(): DetailedAttemptReviewData_SectionReviewData {
-  return { id: "", directive: "", order: 0, fileUrls: [], type: "", sections: [], questions: [] };
+  return { id: "", directive: "", order: 0, fileUrls: [], type: "", sections: [], questions: [], files: [] };
 }
 
 export const DetailedAttemptReviewData_SectionReviewData: MessageFns<DetailedAttemptReviewData_SectionReviewData> = {
@@ -3636,6 +3712,9 @@ export const DetailedAttemptReviewData_SectionReviewData: MessageFns<DetailedAtt
     }
     for (const v of message.questions) {
       DetailedAttemptReviewData_SectionReviewData_QuestionReviewData.encode(v!, writer.uint32(66).fork()).join();
+    }
+    for (const v of message.files) {
+      FileAsset.encode(v!, writer.uint32(74).fork()).join();
     }
     return writer;
   },
@@ -3719,6 +3798,14 @@ export const DetailedAttemptReviewData_SectionReviewData: MessageFns<DetailedAtt
             );
             continue;
           }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.files.push(FileAsset.decode(reader, reader.uint32()));
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -3733,7 +3820,7 @@ export const DetailedAttemptReviewData_SectionReviewData: MessageFns<DetailedAtt
 };
 
 function createBaseDetailedAttemptReviewData_SectionReviewData_QuestionReviewData(): DetailedAttemptReviewData_SectionReviewData_QuestionReviewData {
-  return { id: "", content: "", type: "", order: 0, fileUrls: [], choices: [], tags: [], points: 0 };
+  return { id: "", content: "", type: "", order: 0, fileUrls: [], choices: [], tags: [], points: 0, files: [] };
 }
 
 export const DetailedAttemptReviewData_SectionReviewData_QuestionReviewData: MessageFns<
@@ -3769,6 +3856,9 @@ export const DetailedAttemptReviewData_SectionReviewData_QuestionReviewData: Mes
     }
     if (message.points !== 0) {
       writer.uint32(64).int32(message.points);
+    }
+    for (const v of message.files) {
+      FileAsset.encode(v!, writer.uint32(74).fork()).join();
     }
     return writer;
   },
@@ -3856,6 +3946,14 @@ export const DetailedAttemptReviewData_SectionReviewData_QuestionReviewData: Mes
             }
 
             message.points = reader.int32();
+            continue;
+          }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.files.push(FileAsset.decode(reader, reader.uint32()));
             continue;
           }
         }
@@ -4163,7 +4261,7 @@ export const AttemptSavedData_AttemptSavedResponse: MessageFns<AttemptSavedData_
 };
 
 function createBaseAttemptSavedData_AttemptSectionData(): AttemptSavedData_AttemptSectionData {
-  return { id: "", directive: "", order: 0, fileUrls: [], type: "", sections: [], questions: [] };
+  return { id: "", directive: "", order: 0, fileUrls: [], type: "", sections: [], questions: [], files: [] };
 }
 
 export const AttemptSavedData_AttemptSectionData: MessageFns<AttemptSavedData_AttemptSectionData> = {
@@ -4191,6 +4289,9 @@ export const AttemptSavedData_AttemptSectionData: MessageFns<AttemptSavedData_At
     }
     for (const v of message.questions) {
       AttemptSavedData_AttemptSectionData_AttemptQuestionData.encode(v!, writer.uint32(66).fork()).join();
+    }
+    for (const v of message.files) {
+      FileAsset.encode(v!, writer.uint32(74).fork()).join();
     }
     return writer;
   },
@@ -4274,6 +4375,14 @@ export const AttemptSavedData_AttemptSectionData: MessageFns<AttemptSavedData_At
             );
             continue;
           }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.files.push(FileAsset.decode(reader, reader.uint32()));
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -4288,7 +4397,7 @@ export const AttemptSavedData_AttemptSectionData: MessageFns<AttemptSavedData_At
 };
 
 function createBaseAttemptSavedData_AttemptSectionData_AttemptQuestionData(): AttemptSavedData_AttemptSectionData_AttemptQuestionData {
-  return { id: "", content: "", type: "", order: 0, fileUrls: [], choices: [] };
+  return { id: "", content: "", type: "", order: 0, fileUrls: [], choices: [], files: [] };
 }
 
 export const AttemptSavedData_AttemptSectionData_AttemptQuestionData: MessageFns<
@@ -4316,6 +4425,9 @@ export const AttemptSavedData_AttemptSectionData_AttemptQuestionData: MessageFns
     for (const v of message.choices) {
       AttemptSavedData_AttemptSectionData_AttemptQuestionData_AttemptChoiceData.encode(v!, writer.uint32(50).fork())
         .join();
+    }
+    for (const v of message.files) {
+      FileAsset.encode(v!, writer.uint32(58).fork()).join();
     }
     return writer;
   },
@@ -4381,6 +4493,14 @@ export const AttemptSavedData_AttemptSectionData_AttemptQuestionData: MessageFns
             message.choices.push(
               AttemptSavedData_AttemptSectionData_AttemptQuestionData_AttemptChoiceData.decode(reader, reader.uint32()),
             );
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.files.push(FileAsset.decode(reader, reader.uint32()));
             continue;
           }
         }
@@ -5184,7 +5304,7 @@ export const GetDetailedQuestionDto: MessageFns<GetDetailedQuestionDto> = {
 };
 
 function createBaseDetailedQuestionInfo(): DetailedQuestionInfo {
-  return { id: "", sectionContext: [], content: "", type: "", explanation: "", points: 0, fileUrls: [] };
+  return { id: "", sectionContext: [], content: "", type: "", explanation: "", points: 0, fileUrls: [], files: [] };
 }
 
 export const DetailedQuestionInfo: MessageFns<DetailedQuestionInfo> = {
@@ -5209,6 +5329,9 @@ export const DetailedQuestionInfo: MessageFns<DetailedQuestionInfo> = {
     }
     for (const v of message.fileUrls) {
       writer.uint32(58).string(v!);
+    }
+    for (const v of message.files) {
+      FileAsset.encode(v!, writer.uint32(66).fork()).join();
     }
     return writer;
   },
@@ -5282,6 +5405,14 @@ export const DetailedQuestionInfo: MessageFns<DetailedQuestionInfo> = {
             message.fileUrls.push(reader.string());
             continue;
           }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.files.push(FileAsset.decode(reader, reader.uint32()));
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -5296,7 +5427,7 @@ export const DetailedQuestionInfo: MessageFns<DetailedQuestionInfo> = {
 };
 
 function createBaseDetailedQuestionInfo_SectionContext(): DetailedQuestionInfo_SectionContext {
-  return { fileUrls: [] };
+  return { fileUrls: [], files: [] };
 }
 
 export const DetailedQuestionInfo_SectionContext: MessageFns<DetailedQuestionInfo_SectionContext> = {
@@ -5306,6 +5437,9 @@ export const DetailedQuestionInfo_SectionContext: MessageFns<DetailedQuestionInf
     }
     for (const v of message.fileUrls) {
       writer.uint32(18).string(v!);
+    }
+    for (const v of message.files) {
+      FileAsset.encode(v!, writer.uint32(26).fork()).join();
     }
     return writer;
   },
@@ -5337,6 +5471,14 @@ export const DetailedQuestionInfo_SectionContext: MessageFns<DetailedQuestionInf
             }
 
             message.fileUrls.push(reader.string());
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.files.push(FileAsset.decode(reader, reader.uint32()));
             continue;
           }
         }

@@ -4,24 +4,27 @@ import {
 } from '../../../domain/repositories/file.repository';
 import { FileRemovedIntegrationEvent } from '../files-removed.event';
 import { Transactional } from '@nestjs-cls/transactional';
-import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
+import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { AppLoggerService } from '@server/logger';
 import { OutboxPublisher } from '@server/messaging';
-import { Job, Queue } from 'bullmq';
+import { type ThreadedJob, type ThreadedJobHandler } from '@server/utils';
+import { Queue } from 'bullmq';
 import { UseCls } from 'nestjs-cls';
 
-@Processor('auth')
-export class FilesRemovedPublisher extends WorkerHost {
+/**
+ * Runs in a worker thread, not in the main app: `worker.ts` boots `WorkerModule` and calls
+ * `process` for each job on the 'auth' queue.
+ */
+@Injectable()
+export class FilesRemovedPublisher implements ThreadedJobHandler {
 	constructor(
 		@Inject(IFileRepositoryToken) private readonly fileRepository: IFileRepository,
 		private readonly outbox: OutboxPublisher,
 		private readonly logger: AppLoggerService,
-	) {
-		super();
-	}
+	) {}
 
-	async process(job: Job): Promise<void> {
+	async process(job: ThreadedJob): Promise<void> {
 		if (job.name !== 'publish-deleted-files') return;
 		try {
 			let more = true;

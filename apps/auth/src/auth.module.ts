@@ -50,6 +50,7 @@ import {
 	GlobalValidationPipe,
 } from '@server/utils';
 import { ClsGuard, ClsModule } from 'nestjs-cls';
+import { join } from 'path';
 
 const databaseModule = DatabaseModule.forRoot(PrismaClient);
 // shared with MessagingModule so OutboxRelay can resolve AmqpConnectionManager
@@ -97,7 +98,11 @@ const rmqPubModule = RabbitMQModule.forRootAsync({
 		rmqPubModule,
 		RabbitMQModule.forRootAsync({ inject: [ConfigService], useFactory: rmqSubConfig }),
 		BullModule.forRootAsync({ inject: [ConfigService], useFactory: bullConfig }),
-		BullModule.registerQueue({ name: 'auth' }),
+		BullModule.registerQueue({
+			name: 'auth',
+			// jobs run in a worker thread (worker.ts, its own bundle next to main.js)
+			processors: [{ path: join(__dirname, 'worker.js'), useWorkerThreads: true }],
+		}),
 		LoggerModule.forRoot({ appName: 'AuthModule' }),
 		RedisModule.forRootAsync({
 			inject: [ConfigService],

@@ -76,6 +76,7 @@ export const toCardContentReadModel = (content: CardContent): CardContentReadMod
 	// the file's URL replaces this when there is an image file (`CardImageUrlService`)
 	image: content.imageFileId ? undefined : (content.image ?? undefined),
 	imageFileId: content.imageFileId ?? undefined,
+	imageVariants: [],
 });
 
 /** Changes on the wire (evaluated against the original, or `notEvaluated` for a preview). */

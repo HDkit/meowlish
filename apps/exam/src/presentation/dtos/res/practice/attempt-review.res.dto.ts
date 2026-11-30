@@ -1,3 +1,4 @@
+import { FileAssetDto } from './file-asset.res.dto';
 import { exam } from '@server/generated';
 import { Expose, Type } from 'class-transformer';
 
@@ -29,6 +30,10 @@ class SectionReviewDto implements exam.DetailedAttemptReviewData_SectionReviewDa
 
 	@Expose()
 	fileUrls!: string[];
+
+	@Expose()
+	@Type(() => FileAssetDto)
+	files!: FileAssetDto[];
 
 	@Expose()
 	id!: string;
@@ -63,6 +68,10 @@ class QuestionReviewDto
 
 	@Expose()
 	fileUrls!: string[];
+
+	@Expose()
+	@Type(() => FileAssetDto)
+	files!: FileAssetDto[];
 
 	@Expose()
 	id!: string;

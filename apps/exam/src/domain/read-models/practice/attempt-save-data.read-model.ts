@@ -1,3 +1,5 @@
+import { type FileAsset } from './file-asset.read-model';
+
 // when retrieving save data
 export type AttemptSavedData = {
 	responses: { questionId: string; note?: string; isFlagged?: boolean; answers: string[] }[];
@@ -12,6 +14,7 @@ export type AttemptSectionData = {
 	directive: string;
 	order: number;
 	fileUrls: string[];
+	files: FileAsset[];
 	type: string;
 	sections: AttemptSectionData[];
 	questions: AttemptQuestionData[];
@@ -23,5 +26,6 @@ type AttemptQuestionData = {
 	type: string;
 	order: number;
 	fileUrls: string[];
+	files: FileAsset[];
 	choices: { key: string; content?: string }[];
 };

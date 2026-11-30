@@ -1,9 +1,14 @@
 import { auth } from '@server/generated';
+import { ImageVariantDto } from '@server/utils';
 import { Expose, Type } from 'class-transformer';
 
 class IdentityDto implements auth.Identities_Identity {
 	@Expose()
 	avatarUrl?: string;
+
+	@Expose()
+	@Type(() => ImageVariantDto)
+	avatarVariants!: ImageVariantDto[];
 
 	@Expose()
 	bio?: string;

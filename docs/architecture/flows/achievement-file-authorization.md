@@ -14,13 +14,16 @@ Route prefixes: global prefix `api` plus URI version `v1` (`apps/gateway/src/boo
 | [`GET /api/v1/achievements/badges/:uid`](#get-apiv1achievementsbadgesuid)                                                 | public                          | -                                                  | -                          |
 | [`POST /api/v1/files`](#post-apiv1files)                                                                                  | JWT                             | `files`                                            | -                          |
 | [gRPC `FileService/CheckFilesOwnedBy`](#grpc-fileservicecheckfilesownedby)                                                | internal (auth, exam, resource) | -                                                  | -                          |
-| [gRPC `FileService/GetUrls`](#grpc-fileservicegeturls)                                                                    | internal (auth, exam)           | -                                                  | -                          |
+| [gRPC `FileService/GetUrls`](#grpc-fileservicegeturls)                                                                    | internal (auth, exam, resource) | -                                                  | -                          |
 | [`ResourceAccessGuard` → `AuthorizationService/CheckOwnership`](#resourceaccessguard--authorizationservicecheckownership) | gateway guard                   | -                                                  | -                          |
 | [Consumer `auth.user.login`](#authuserlogin--achievementeventsuserlogin)                                                  | RabbitMQ                        | `login_criteria`, `user_badges`, `outbox_events`   | `achievement.badge.earned` |
 | [Consumer `exam.attempt.submitted`](#examattemptsubmitted--achievementeventsattemptsubmitted)                             | RabbitMQ                        | `attempt_criteria`, `user_badges`, `outbox_events` | `achievement.badge.earned` |
 | [Consumer `exam.attempt.scored`](#examattemptscored--achievementeventsattemptscored)                                      | RabbitMQ                        | `attempt_criteria`, `user_badges`, `outbox_events` | `achievement.badge.earned` |
 | [Consumer `*.file.added`](#fileadded--fileeventsfileadded)                                                                | RabbitMQ                        | `files.ref_count`                                  | -                          |
 | [Consumer `*.file.removed`, `*.files.removed`](#fileremoved-filesremoved--fileeventsfilesremoved)                         | RabbitMQ                        | `files.ref_count`                                  | -                          |
+| [Consumer `minio.object.created`](#minioobjectcreated--fileeventsminioobject-created)                                     | RabbitMQ (from MinIO)           | BullMQ job                                         | -                          |
+| [Job `verify-file-content`](#bullmq-verify-file-content-worker-thread)                                                    | BullMQ, per upload; sweep 1 min | `files.content_status`, MinIO delete on mismatch   | -                          |
+| [Job `generate-image-variants`](#bullmq-generate-image-variants-forked-child-process)                                     | BullMQ, per verified image      | `files.variant_widths`, MinIO objects              | -                          |
 | [Job `cleanup-orphaned-files`](#bullmq-cleanup-orphaned-files-every-5-min)                                                | BullMQ, every 5 min             | `files` delete, MinIO objects                      | -                          |
 | [Consumers `exam.exam.*`, `live.room.*`, `resource.resource.*`](#ownership-consumers)                                     | RabbitMQ                        | `resource_ownership`                               | -                          |
 | [Seed backfill](#seed-backfill-appsauthorizationprismaseedts)                                                             | `prisma:seed`                   | `resource_ownership`, `live.rooms.created_by`      | -                          |
@@ -68,7 +71,7 @@ Creates a `files` row and returns a presigned POST policy for direct browser upl
   4. `FilePrismaRepositoryImpl.create` inserts `File` (`files`): server-generated uuid `id`, `name`, `size`, `mime_type`, `isPublic`, `uploaded_by`; `ref_count` 0, `is_system` false. Not in a `@Transactional()` (single statement).
   5. Builds a MinIO `PostPolicy`: bucket `public` or `private`, key = the new row id, expiry 15 min (`UPLOAD_URL_EXPIRY_SECONDS`), content length 1..`fileSize` (`file.service.ts:142`), `Content-Type` equal to the declared type (header only; the object body is not inspected). Signed with `signingClient`, a MinIO client pointed at `MINIO_PUBLIC_URL` when set, so the signature matches the host the browser uses. Signing is local (fixed region `us-east-1`).
   6. Response `PresignedUrlResponseDto { id, fileName, uploadUrl, formData }` (`strategy: 'exposeAll'`). The browser then POSTs the file to `uploadUrl` with `formData`; that upload never passes through the gateway.
-- **Async**: none. The row stays at `ref_count` 0 until an attaching service publishes `<svc>.file.added`; if that never happens it is deleted by [the orphan cleanup](#bullmq-cleanup-orphaned-files-every-5-min) once untouched for 24 h (`MIN_ORPHAN_AGE_MS`).
+- **Async**: the row starts `content_status = PENDING`, and no URL is served for it. When the browser's POST lands, MinIO publishes `minio.object.created`; the [verification worker](#bullmq-verify-file-content-worker-thread) checks the bytes against the declared type, then serves it (`VERIFIED`) or deletes it (`REJECTED`). Verified JPEG/PNG images then get resized copies. The row stays at `ref_count` 0 until an attaching service publishes `<svc>.file.added`; if that never happens it is deleted by [the orphan cleanup](#bullmq-cleanup-orphaned-files-every-5-min) once untouched for 24 h (`MIN_ORPHAN_AGE_MS`).
 - **Errors**: 400 for a non-integer, zero or negative `fileSize` (gateway DTO), and for a file over 10 MiB or a disallowed type (file-service, message names the limit or the allowed types). Bucket creation and the public-read policy on `public` are set up in `FileService.onModuleInit`.
 
 ### gRPC FileService/CheckFilesOwnedBy
@@ -82,7 +85,8 @@ No HTTP route. Called by `FileOwnershipService.assertOwnedBy` in `apps/auth/src/
 
 No HTTP route. Called by auth (avatar hydration), exam (question/section/attempt files) query handlers and resource (`CardImageUrlService`, flash card images: one call per response; on failure the images are left out).
 
-- **Flow**: `GetUrlsDto { ids }` → `FileService.getFilesUrls`: `files.findMany` for `id, isPublic`; public files get `<MINIO_PUBLIC_URL or scheme://host:port>/public/<id>`, private files a presigned GET valid **5 min** (`file.service.ts:200`). Unknown ids are omitted. Response `UrlsDto { urls: Record<id, url> }`. No ownership check (viewing is unrestricted).
+- **Flow**: `GetUrlsDto { ids }` → `FileService.getFilesUrls`: `files.findMany` for `id, isPublic, variant_widths` of the ids whose `content_status` is `VERIFIED` (pending and rejected files are left out, as unknown ids are); public files get `<MINIO_PUBLIC_URL or scheme://host:port>/public/<id>`, private files a presigned GET valid **5 min**. For each recorded variant width the same is done for key `<id>/w<width>.webp` (private variants are presigned one by one). Unknown ids are omitted. Response `UrlsDto { urls: Record<id, url>, variants: Record<id, { items: { width, url }[] }> }`, items narrowest first; files without variants are absent from `variants`. No ownership check (viewing is unrestricted).
+- **Callers pass variants on**: auth as `avatarVariants` on identities, resource as `imageVariants` on flash cards (and card content in forks/proposals), exam as `files: { url, variants }[]` next to `fileUrls` in practice question details, attempt data and attempt review. The frontend builds `srcset` from them.
 
 ## Authorization (ownership store)
 
@@ -133,7 +137,7 @@ Published by `apps/exam/src/app/events/publishers/attempt-scored.publisher.ts` a
 
 ### File-service consumers
 
-`relay: false` (`apps/file-service/src/file.module.ts`): file-service writes no outbox events. Both handlers: `@UseCls()` + `@Transactional()`, inbox claim yes, `connection: 'sub'`, default prefetch.
+`relay: false` (`apps/file-service/src/file.module.ts`): file-service writes no outbox events. The reference-count handlers: `@UseCls()` + `@Transactional()`, inbox claim yes, `connection: 'sub'`, default prefetch. The upload handler (`minio.object.created`) has no inbox claim: its messages come from MinIO, not an outbox.
 
 #### `*.file.added` → `file.events.file.added`
 
@@ -143,13 +147,46 @@ Published by `apps/exam/src/app/events/publishers/attempt-scored.publisher.ts` a
 
 `apps/file-service/src/app/events/handlers/files-removed.handler.ts`, bound to both keys. Payload `{ file?: { id, count } }` or `{ files: { id, count }[] }`. `decrementRef`: one `updateMany ref_count - count` per file, sequential in the transaction, then one `updateMany ref_count = 0 where ref_count < 0` over those ids, so a count never goes below 0; unknown ids are skipped. Publishers on this branch: `auth.files.removed` and `exam.files.removed`, both from BullMQ jobs that drain the publisher's `deleted_files` table (`apps/exam/src/app/events/publishers/files-removed.publisher.ts`: `publish-deleted-files` every 60 s; auth's `files-removed.publisher.ts` likewise), and `resource.files.removed`, written to the outbox in the same transaction (report attachments detached or the report deleted; flash card images replaced, removed, or their cards deleted, including a whole list's cards and cards removed by a pull or an accepted proposal, with `count` = cards that held the file). No app publishes the singular `*.file.removed`.
 
+#### `minio.object.created` → `file.events.minio.object-created`
+
+`apps/file-service/src/app/events/handlers/file-uploaded.handler.ts` (`FileUploadedHandler`). Published by MinIO itself: its AMQP notification target `PRIMARY` (`MINIO_NOTIFY_AMQP_*` on `min-io` in `docker/docker-compose.db.yaml`) sends to exchange `eventbus` with routing key `minio.object.created`. `FileService.onModuleInit` subscribes both buckets to that target for `s3:ObjectCreated:Post` only (browser uploads through presigned POST), when `MINIO_NOTIFY_ARN` is set; without it, or if MinIO lacks the target (logged), uploads are found by the verification sweep instead (up to ~1.5 min later). The variants themselves are written with PUT, so they raise no event.
+
+- **Flow**: validates the S3 event (`Records[].s3.bucket.name`, `.object.key`); for each record skips keys that aren't a uuid (so `<id>/w320.webp` never matches), files that are unknown, no longer `PENDING`, or sit in the other bucket; otherwise queues `verify-file-content { fileId }` on BullMQ queue `file-verification` with `jobId: verify-<id>` (dedupes redeliveries), 3 attempts, exponential backoff from 2 s. Every type is checked, not only images.
+- **Idempotency**: no envelope, so no inbox claim; the job id and the `PENDING` check make a redelivery harmless. Errors (e.g. Redis down) propagate: retry queues, then `file.events.minio.object-created.dlq`.
+
+#### BullMQ `verify-file-content` (worker thread)
+
+`apps/file-service/src/infra/jobs/content-verification.job.ts`. Queue `file-verification` runs in a worker thread (`processors: [{ path: 'verification-worker.js', useWorkerThreads: true }]`); `src/verification-worker.ts` boots `VerificationWorkerModule` (config, Prisma, CLS, MinIO, BullMQ producers for `file-verification` and `image-variants`, logger). `ContentVerificationWorker`:
+
+1. `findForProcessing(id)`; stops if the row is gone or already `VERIFIED`. A `REJECTED` row (a retry) only finishes deleting its objects.
+2. Reads the object's first 16 bytes (`getPartialObject`); `NoSuchKey` (not uploaded yet) leaves it `PENDING` for the sweep.
+3. `matchesDeclaredType(mimeType, head)` (`src/domain/content-signature.ts`): JPEG `FF D8 FF`, PNG `89 50 4E 47 0D 0A 1A 0A`, PDF `%PDF-`, MP4 `ftyp` at byte 4, MP3 `ID3` or an MPEG frame sync. Unknown types never match.
+4. Match: `settleContentStatus(id, VERIFIED)` (`updateMany ... WHERE content_status = 'PENDING'`, so only one job wins); from now on `GetUrls` serves the original. For JPEG/PNG it queues `generate-image-variants`, so the original is the placeholder until the copies exist.
+5. Mismatch: `settleContentStatus(id, REJECTED)` first (nothing serves it meanwhile), logs a warning, then deletes the object and every variant key; a refused delete throws, so the job is retried. The row stays (references, orphan cleanup) but never gets a URL.
+
+The repeatable `sweep-pending-files` job (every 60 s, scheduled by `PendingFilesSweepScheduler`) re-queues `PENDING` files untouched for 30 s to 1 h (`findPendingIds`, 200 per run): uploads whose notification was lost, or every upload when no MinIO target is configured. Rows created before verification existed were set `VERIFIED` by the migration; seeded system files are `VERIFIED` in `prisma/seed.ts`.
+
+#### BullMQ `generate-image-variants` (forked child process)
+
+`apps/file-service/src/infra/jobs/image-variants.job.ts`. Queue `image-variants` runs its processor in **forked child processes**, not worker threads (`processors: [{ path: 'image-worker.js', useWorkerThreads: false, concurrency: 2 }]` in `file.module.ts`): image decoding is CPU- and memory-heavy native code (`sharp`/libvips), and a crash or memory spike then takes down only the child. `src/image-worker.ts` boots `ImageWorkerModule` (config, Prisma, CLS, MinIO, logger; no RabbitMQ) once per child and calls `ImageVariantsWorker.process`:
+
+1. `findForProcessing(id)`; stops if the row is gone, not `VERIFIED`, not a JPEG/PNG, or already has variants.
+2. Downloads the original from its bucket (`NoSuchKey`, i.e. never uploaded: logged, done).
+3. Decodes with `sharp` (`limitInputPixels` 40 MP, `failOn: 'error'`, one libvips thread per child). A file that doesn't decode is logged and keeps being served as uploaded (no retry).
+4. For each width in `VARIANT_WIDTHS` (320, 640, 1280) narrower than the original (EXIF rotation applied, never upscaled) writes a WebP (quality 80) to `<id>/w<width>.webp` in the same bucket, `Content-Type: image/webp`.
+5. `setVariants(id, widths, { width, height })` (`updateMany`). If the row was deleted meanwhile (0 rows), deletes the copies it just wrote.
+
+Storage and database errors propagate, so BullMQ retries the job (3 attempts). A job that fails after writing some copies leaves them unrecorded; the orphan cleanup deletes them with the file.
+
+Images uploaded before variants existed are queued once with `nx run file-service:backfill-image-variants` (`scripts/backfill-image-variants.ts` → `backfillImageVariants` in `src/app/services/image-variants-backfill.ts`): verified JPEG/PNG rows with `width IS NULL`, in id order, 500 per batch, same job and job id as on upload, so a re-run is harmless. Processed images always get `width`, even when too small for any copy; only undecodable or missing originals are queued again.
+
 #### BullMQ `cleanup-orphaned-files` (every 5 min)
 
-`apps/file-service/src/infra/jobs/orphan-cleanup.job.ts`. `OrphanCleanupScheduler.onModuleInit` adds a repeatable job (`jobId: 'cleanup-orphaned-files'`, `repeat.every: 300 000 ms`) to queue `file` (Redis from `bullmq.config.ts`). `OrphanCleanupWorker.process`:
+`apps/file-service/src/infra/jobs/orphan-cleanup.job.ts`. `OrphanCleanupScheduler.onModuleInit` adds a repeatable job (`jobId: 'cleanup-orphaned-files'`, `repeat.every: 300 000 ms`) to queue `file` (Redis from `bullmq.config.ts`). The job runs in a worker thread (`processors: [{ path: 'worker.js', useWorkerThreads: true }]` in `file.module.ts`): `src/worker.ts` boots `WorkerModule` (config, Prisma, CLS, MinIO, `FileService`, logger) once per thread and calls `OrphanCleanupWorker.process`:
 
 1. One transaction, timeout 60 s.
-2. `lockOrphanedFiles`: raw `SELECT id, "isPublic" FROM files WHERE ref_count <= 0 AND is_system = false AND "updatedAt" < now - 24 h ORDER BY "updatedAt" LIMIT 500 FOR UPDATE SKIP LOCKED`.
-3. `FileService.removeObjects`: MinIO `removeObjects` per bucket (`public`, `private`); keys the storage reports as failed are kept.
+2. `lockOrphanedFiles`: raw `SELECT id, "isPublic", variant_widths FROM files WHERE ref_count <= 0 AND is_system = false AND "updatedAt" < now - 24 h ORDER BY "updatedAt" LIMIT 500 FOR UPDATE SKIP LOCKED`.
+3. `FileService.removeObjects`: MinIO `removeObjects` per bucket (`public`, `private`) for each file's original **and its image variants**: the recorded `variant_widths` plus every current `VARIANT_WIDTHS` key (copies of a failed variants job were never recorded; deleting a missing key is not an error). A file is reported removed only if all its keys were deleted; if the storage refuses any one of them, the row is kept and the whole file is retried next run.
 4. `removeOrphaned(removedIds)`: `deleteMany where id in ids and ref_count <= 0 and is_system = false`.
 5. Errors are caught and logged, so the job never fails in BullMQ; a failed MinIO request rolls the transaction back and the rows are retried next run. A concurrent `incrementRef` blocks on the row lock and then updates 0 rows.
 

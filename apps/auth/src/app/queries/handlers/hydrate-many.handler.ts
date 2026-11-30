@@ -34,7 +34,10 @@ export class HydrateManyQueryHandler implements IQueryHandler<HydrateManyQuery>,
 			try {
 				const urlMap = await firstValueFrom(this.fileService.getUrls({ ids: avatarIds }));
 				identities.forEach(i => {
-					if (i.avatarUrl) i.avatarUrl = urlMap.urls[i.avatarUrl] ?? i.avatarUrl;
+					if (!i.avatarUrl) return;
+					i.avatarVariants = urlMap.variants[i.avatarUrl]?.items ?? [];
+					// a file file-service doesn't serve (being verified, rejected, gone): no avatar
+					i.avatarUrl = urlMap.urls[i.avatarUrl];
 				});
 			} catch {
 				// Keep raw file IDs if file service is unavailable

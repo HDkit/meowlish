@@ -1,4 +1,5 @@
 import { resource } from '@server/generated';
+import { ImageVariantDto } from '@server/utils';
 import { Expose, Type } from 'class-transformer';
 
 export class FlashCardDto implements resource.FlashCardResponse {
@@ -16,6 +17,10 @@ export class FlashCardDto implements resource.FlashCardResponse {
 
 	@Expose()
 	imageFileId?: string;
+
+	@Expose()
+	@Type(() => ImageVariantDto)
+	imageVariants!: ImageVariantDto[];
 
 	@Expose()
 	partOfSpeech?: string;

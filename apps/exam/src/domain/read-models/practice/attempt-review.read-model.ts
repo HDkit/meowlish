@@ -1,3 +1,5 @@
+import { type FileAsset } from './file-asset.read-model';
+
 // detailed attempt review
 // (each question's answers + correct answer, points, tag summary)
 export type DetailedAttemptReviewData = {
@@ -22,6 +24,7 @@ export type SectionReviewData = {
 	directive: string;
 	order: number;
 	fileUrls: string[];
+	files: FileAsset[];
 	type: string;
 	sections: SectionReviewData[];
 	questions: QuestionReviewData[];
@@ -34,6 +37,7 @@ type QuestionReviewData = {
 	type: string;
 	order: number;
 	fileUrls: string[];
+	files: FileAsset[];
 	choices: { key: string; content?: string; isCorrect: boolean }[];
 	tags: string[];
 };
