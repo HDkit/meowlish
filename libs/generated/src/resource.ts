@@ -10,6 +10,7 @@ import type { handleUnaryCall, Metadata, UntypedServiceImplementation } from "@g
 import { GrpcMethod, GrpcStreamMethod } from "@nestjs/microservices";
 import { wrappers } from "protobufjs";
 import { Observable } from "rxjs";
+import { ImageVariant } from "./file";
 import { Empty } from "./google/protobuf/empty";
 import { Timestamp } from "./google/protobuf/timestamp";
 import { BoolValue, Int32Value, StringValue } from "./google/protobuf/wrappers";
@@ -109,7 +110,11 @@ export interface FlashCardResponse {
     | number
     | undefined;
   /** The card's image file (file-service id); absent for no image or a legacy URL-only image. */
-  imageFileId?: string | undefined;
+  imageFileId?:
+    | string
+    | undefined;
+  /** Resized copies of the image file (file-service), narrowest first; empty when there are none. */
+  imageVariants: ImageVariant[];
 }
 
 export interface CreateFlashCardRequest {
@@ -393,7 +398,11 @@ export interface FlashCardContent {
   tags: string[];
   /** URL to show (the image file's URL, or a legacy free URL); see FlashCardResponse.image. */
   image?: string | undefined;
-  imageFileId?: string | undefined;
+  imageFileId?:
+    | string
+    | undefined;
+  /** Resized copies of the image file; see FlashCardResponse.image_variants. */
+  imageVariants: ImageVariant[];
 }
 
 export interface AddedCardChange {
@@ -1689,7 +1698,17 @@ export const ListBlogTagsResponse: MessageFns<ListBlogTagsResponse> = {
 };
 
 function createBaseFlashCardResponse(): FlashCardResponse {
-  return { id: "", word: "", definition: "", examples: [], authorId: "", tags: [], createdAt: "", updatedAt: "" };
+  return {
+    id: "",
+    word: "",
+    definition: "",
+    examples: [],
+    authorId: "",
+    tags: [],
+    createdAt: "",
+    updatedAt: "",
+    imageVariants: [],
+  };
 }
 
 export const FlashCardResponse: MessageFns<FlashCardResponse> = {
@@ -1735,6 +1754,9 @@ export const FlashCardResponse: MessageFns<FlashCardResponse> = {
     }
     if (message.imageFileId !== undefined) {
       writer.uint32(114).string(message.imageFileId);
+    }
+    for (const v of message.imageVariants) {
+      ImageVariant.encode(v!, writer.uint32(122).fork()).join();
     }
     return writer;
   },
@@ -1862,6 +1884,14 @@ export const FlashCardResponse: MessageFns<FlashCardResponse> = {
             }
 
             message.imageFileId = reader.string();
+            continue;
+          }
+          case 15: {
+            if (tag !== 122) {
+              break;
+            }
+
+            message.imageVariants.push(ImageVariant.decode(reader, reader.uint32()));
             continue;
           }
         }
@@ -3696,7 +3726,7 @@ export const ForkFlashCardListRequest: MessageFns<ForkFlashCardListRequest> = {
 };
 
 function createBaseFlashCardContent(): FlashCardContent {
-  return { word: "", definition: "", examples: [], tags: [] };
+  return { word: "", definition: "", examples: [], tags: [], imageVariants: [] };
 }
 
 export const FlashCardContent: MessageFns<FlashCardContent> = {
@@ -3727,6 +3757,9 @@ export const FlashCardContent: MessageFns<FlashCardContent> = {
     }
     if (message.imageFileId !== undefined) {
       writer.uint32(74).string(message.imageFileId);
+    }
+    for (const v of message.imageVariants) {
+      ImageVariant.encode(v!, writer.uint32(82).fork()).join();
     }
     return writer;
   },
@@ -3814,6 +3847,14 @@ export const FlashCardContent: MessageFns<FlashCardContent> = {
             }
 
             message.imageFileId = reader.string();
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.imageVariants.push(ImageVariant.decode(reader, reader.uint32()));
             continue;
           }
         }

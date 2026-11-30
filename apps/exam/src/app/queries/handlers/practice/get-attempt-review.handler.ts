@@ -4,6 +4,7 @@ import {
 	type IPracticeReadRepository,
 	IPracticeReadRepositoryToken,
 } from '../../../../domain/repositories/practice.read.repository';
+import { type FileUrlMap, resolveFiles } from '../../../functions/resolve-files';
 import { GetAttemptReviewQuery } from '../../practice/exam.get-attempt-review.query';
 import { Inject, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
@@ -35,7 +36,7 @@ export class GetAttemptReviewQueryHandler implements IQueryHandler<GetAttemptRev
 		this.treeVisitor(review.sections, this.collectFileIds.bind(this), ids);
 		try {
 			const urlMap = await firstValueFrom(this.fileService.getUrls({ ids: [...ids] }));
-			this.treeVisitor(review.sections, this.assignFileUrls.bind(this), urlMap.urls);
+			this.treeVisitor(review.sections, this.assignFiles.bind(this), urlMap);
 		} catch {
 			throw new ServiceUnavailableException('Cannot access File sub-service');
 		}
@@ -68,12 +69,14 @@ export class GetAttemptReviewQueryHandler implements IQueryHandler<GetAttemptRev
 		for (const id of node.fileUrls) ids.add(id);
 	}
 
-	assignFileUrls(
+	assignFiles(
 		node:
 			| DetailedAttemptReviewData['sections'][number]
 			| DetailedAttemptReviewData['sections'][number]['questions'][number],
-		urls: { [key: string]: string },
+		urlMap: FileUrlMap,
 	): void {
-		node.fileUrls = node.fileUrls.map(id => urls[id]).filter(url => url);
+		const { fileUrls, files } = resolveFiles(node.fileUrls, urlMap);
+		node.fileUrls = fileUrls;
+		node.files = files;
 	}
 }

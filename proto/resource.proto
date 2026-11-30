@@ -2,6 +2,7 @@ syntax = "proto3";
 
 import "google/protobuf/empty.proto";
 import "google/protobuf/wrappers.proto";
+import "file.proto";
 import "google/protobuf/timestamp.proto";
 
 package resource;
@@ -171,6 +172,8 @@ message FlashCardResponse {
 	optional int32  position       = 13;
 	// The card's image file (file-service id); absent for no image or a legacy URL-only image.
 	optional string image_file_id  = 14;
+	// Resized copies of the image file (file-service), narrowest first; empty when there are none.
+	repeated file.ImageVariant image_variants = 15;
 }
 
 message CreateFlashCardRequest {
@@ -393,6 +396,8 @@ message FlashCardContent {
 	// URL to show (the image file's URL, or a legacy free URL); see FlashCardResponse.image.
 	optional string image          = 8;
 	optional string image_file_id  = 9;
+	// Resized copies of the image file; see FlashCardResponse.image_variants.
+	repeated file.ImageVariant image_variants = 10;
 }
 
 message AddedCardChange {

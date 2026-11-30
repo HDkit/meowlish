@@ -2,6 +2,7 @@ syntax = "proto3";
 
 import "google/protobuf/empty.proto";
 import "google/protobuf/wrappers.proto";
+import "file.proto";
 
 package auth;
 
@@ -234,6 +235,8 @@ message Identities {
 		repeated string permissions = 7;
 		optional string phone_number = 8;
 		bool            is_locked    = 9;
+		// Resized copies of the avatar (file-service), narrowest first; empty when there are none.
+		repeated file.ImageVariant avatar_variants = 10;
 	}
 }
 
@@ -249,6 +252,8 @@ message HydratedIdentities {
 		optional string phone_number = 6;
 		repeated string roles      = 7;
 		bool            is_demo    = 8;
+		// Resized copies of the avatar (file-service), narrowest first; empty when there are none.
+		repeated file.ImageVariant avatar_variants = 9;
 	}
 }
 

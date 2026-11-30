@@ -1,3 +1,9 @@
+/** A resized WebP copy of an image file (made by file-service). */
+export interface ImageVariantReadModel {
+	width: number;
+	url: string;
+}
+
 export interface FlashCardReadModel {
 	id: string;
 	word: string;
@@ -6,6 +12,8 @@ export interface FlashCardReadModel {
 	image?: string;
 	/** The image file (file-service id); `image` is resolved from it (`CardImageUrlService`). */
 	imageFileId?: string;
+	/** Resized copies of the image file, narrowest first (resolved with `image`). */
+	imageVariants: ImageVariantReadModel[];
 	partOfSpeech?: string;
 	pronunciation?: string;
 	examples: string[];

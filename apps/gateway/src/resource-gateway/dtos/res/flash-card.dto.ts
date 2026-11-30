@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ImageVariantDto } from '@server/utils';
 import { Expose, Type } from 'class-transformer';
 
 export class FlashCardDto {
@@ -24,6 +25,14 @@ export class FlashCardDto {
 	@Expose()
 	@ApiPropertyOptional({ description: 'The image file (file-service id), if the card has one' })
 	imageFileId?: string;
+
+	@Expose()
+	@Type(() => ImageVariantDto)
+	@ApiPropertyOptional({
+		type: () => [ImageVariantDto],
+		description: 'Resized copies of the image file, narrowest first; use as srcset',
+	})
+	imageVariants?: ImageVariantDto[];
 
 	@Expose()
 	@ApiPropertyOptional()

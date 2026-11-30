@@ -4,6 +4,7 @@ import {
 	type IPracticeReadRepository,
 	IPracticeReadRepositoryToken,
 } from '../../../../domain/repositories/practice.read.repository';
+import { type FileUrlMap, resolveFiles } from '../../../functions/resolve-files';
 import { GetAttemptDataQuery } from '../../practice/exam.get-attempt-data.query';
 import {
 	ConflictException,
@@ -48,7 +49,7 @@ export class GetAttemptDataQueryHandler implements IQueryHandler<GetAttemptDataQ
 		this.treeVisitor(data.sections, this.collectFileIds.bind(this), ids);
 		try {
 			const urlMap = await firstValueFrom(this.fileService.getUrls({ ids: [...ids] }));
-			this.treeVisitor(data.sections, this.assignFileUrls.bind(this), urlMap.urls);
+			this.treeVisitor(data.sections, this.assignFiles.bind(this), urlMap);
 		} catch {
 			throw new ServiceUnavailableException('Cannot access File sub-service');
 		}
@@ -81,12 +82,14 @@ export class GetAttemptDataQueryHandler implements IQueryHandler<GetAttemptDataQ
 		for (const id of node.fileUrls) ids.add(id);
 	}
 
-	assignFileUrls(
+	assignFiles(
 		node:
 			| AttemptSavedData['sections'][number]
 			| AttemptSavedData['sections'][number]['questions'][number],
-		urls: { [key: string]: string },
+		urlMap: FileUrlMap,
 	): void {
-		node.fileUrls = node.fileUrls.map(id => urls[id]).filter(url => url);
+		const { fileUrls, files } = resolveFiles(node.fileUrls, urlMap);
+		node.fileUrls = fileUrls;
+		node.files = files;
 	}
 }

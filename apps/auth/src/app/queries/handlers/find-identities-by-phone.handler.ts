@@ -62,7 +62,9 @@ export class FindIdentitiesByPhoneQueryHandler
 			const ids = identities.map(i => i.avatarUrl).filter((i): i is string => !!i);
 			const urlMap = await firstValueFrom(this.fileService.getUrls({ ids: [...ids] }));
 			identities.forEach(i => {
-				if (i.avatarUrl) i.avatarUrl = urlMap.urls[i.avatarUrl];
+				if (!i.avatarUrl) return;
+				i.avatarVariants = urlMap.variants[i.avatarUrl]?.items ?? [];
+				i.avatarUrl = urlMap.urls[i.avatarUrl];
 			});
 		} catch {
 			throw new ServiceUnavailableException('Cannot access File sub-service');

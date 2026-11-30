@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { FlashCardProposalStatus } from '@server/typing';
+import { ImageVariantDto } from '@server/utils';
 import { Expose, Type } from 'class-transformer';
 
 /** Fields a proposal compares and changes. */
@@ -51,6 +52,14 @@ export class FlashCardContentDto {
 	@Expose()
 	@ApiPropertyOptional({ description: 'The image file (file-service id), if any' })
 	imageFileId?: string;
+
+	@Expose()
+	@Type(() => ImageVariantDto)
+	@ApiPropertyOptional({
+		type: () => [ImageVariantDto],
+		description: 'Resized copies of the image file, narrowest first; use as srcset',
+	})
+	imageVariants?: ImageVariantDto[];
 }
 
 export class AddedCardChangeDto {

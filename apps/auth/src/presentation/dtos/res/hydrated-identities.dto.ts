@@ -1,9 +1,14 @@
 import { auth } from '@server/generated';
+import { ImageVariantDto } from '@server/utils';
 import { Expose, Type } from 'class-transformer';
 
 export class HydratedIdentityDto implements auth.HydratedIdentities_HydratedIdentity {
 	@Expose()
 	avatarUrl?: string;
+
+	@Expose()
+	@Type(() => ImageVariantDto)
+	avatarVariants!: ImageVariantDto[];
 
 	@Expose()
 	bio?: string;

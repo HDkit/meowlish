@@ -929,6 +929,7 @@ export class PracticeReadPrismaRepositoryImpl implements IPracticeReadRepository
 				directive: s.directive,
 				order: s.order,
 				fileUrls: s.sectionFiles.map(f => f.fileId),
+				files: [],
 				type: s.contentType,
 				sections: [],
 				questions: s.questions.map(q => ({
@@ -940,6 +941,7 @@ export class PracticeReadPrismaRepositoryImpl implements IPracticeReadRepository
 						:	q.content,
 					type: q.type,
 					fileUrls: q.questionFiles.map(f => f.fileId),
+					files: [],
 					choices:
 						questionTypesThatShowChoices.includes(q.type as QuestionType) ?
 							q.choices.map(c => ({ key: c.key, content: c.content ?? undefined }))
@@ -1082,6 +1084,7 @@ export class PracticeReadPrismaRepositoryImpl implements IPracticeReadRepository
 				directive: s.directive,
 				order: s.order,
 				fileUrls: s.sectionFiles.map(f => f.fileId),
+				files: [],
 				type: s.contentType,
 				sections: [],
 				questions: s.questions.map(q => ({
@@ -1093,6 +1096,7 @@ export class PracticeReadPrismaRepositoryImpl implements IPracticeReadRepository
 						:	q.content,
 					type: q.type,
 					fileUrls: q.questionFiles.map(f => f.fileId),
+					files: [],
 					points: q.points,
 					choices: q.choices.map(c => ({
 						key: c.key,
@@ -1178,9 +1182,11 @@ export class PracticeReadPrismaRepositoryImpl implements IPracticeReadRepository
 			points: foundQuestion.points,
 			type: foundQuestion.type,
 			fileUrls: foundQuestion.questionFiles.map(f => f.fileId),
+			files: [],
 			sectionContext: foundQuestion.section.ancestors.map(a => ({
 				content: a.ancestor.directive ?? undefined,
 				fileUrls: a.ancestor.sectionFiles.map(f => f.fileId),
+				files: [],
 			})),
 		};
 	}

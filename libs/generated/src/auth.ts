@@ -9,6 +9,7 @@ import { BinaryReader, BinaryWriter } from "@bufbuild/protobuf/wire";
 import type { handleUnaryCall, Metadata, UntypedServiceImplementation } from "@grpc/grpc-js";
 import { GrpcMethod, GrpcStreamMethod } from "@nestjs/microservices";
 import { Observable } from "rxjs";
+import { ImageVariant } from "./file";
 import { Empty } from "./google/protobuf/empty";
 import { BoolValue, DoubleValue, Int32Value, Int64Value, StringValue } from "./google/protobuf/wrappers";
 
@@ -216,6 +217,8 @@ export interface Identities_Identity {
   permissions: string[];
   phoneNumber?: string | undefined;
   isLocked: boolean;
+  /** Resized copies of the avatar (file-service), narrowest first; empty when there are none. */
+  avatarVariants: ImageVariant[];
 }
 
 export interface HydratedIdentities {
@@ -231,6 +234,8 @@ export interface HydratedIdentities_HydratedIdentity {
   phoneNumber?: string | undefined;
   roles: string[];
   isDemo: boolean;
+  /** Resized copies of the avatar (file-service), narrowest first; empty when there are none. */
+  avatarVariants: ImageVariant[];
 }
 
 export interface Credentials {
@@ -2197,7 +2202,7 @@ export const Identities: MessageFns<Identities> = {
 };
 
 function createBaseIdentities_Identity(): Identities_Identity {
-  return { id: "", username: "", roles: [], permissions: [], isLocked: false };
+  return { id: "", username: "", roles: [], permissions: [], isLocked: false, avatarVariants: [] };
 }
 
 export const Identities_Identity: MessageFns<Identities_Identity> = {
@@ -2228,6 +2233,9 @@ export const Identities_Identity: MessageFns<Identities_Identity> = {
     }
     if (message.isLocked !== false) {
       writer.uint32(72).bool(message.isLocked);
+    }
+    for (const v of message.avatarVariants) {
+      ImageVariant.encode(v!, writer.uint32(82).fork()).join();
     }
     return writer;
   },
@@ -2317,6 +2325,14 @@ export const Identities_Identity: MessageFns<Identities_Identity> = {
             message.isLocked = reader.bool();
             continue;
           }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.avatarVariants.push(ImageVariant.decode(reader, reader.uint32()));
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -2377,7 +2393,7 @@ export const HydratedIdentities: MessageFns<HydratedIdentities> = {
 };
 
 function createBaseHydratedIdentities_HydratedIdentity(): HydratedIdentities_HydratedIdentity {
-  return { id: "", username: "", roles: [], isDemo: false };
+  return { id: "", username: "", roles: [], isDemo: false, avatarVariants: [] };
 }
 
 export const HydratedIdentities_HydratedIdentity: MessageFns<HydratedIdentities_HydratedIdentity> = {
@@ -2405,6 +2421,9 @@ export const HydratedIdentities_HydratedIdentity: MessageFns<HydratedIdentities_
     }
     if (message.isDemo !== false) {
       writer.uint32(64).bool(message.isDemo);
+    }
+    for (const v of message.avatarVariants) {
+      ImageVariant.encode(v!, writer.uint32(74).fork()).join();
     }
     return writer;
   },
@@ -2484,6 +2503,14 @@ export const HydratedIdentities_HydratedIdentity: MessageFns<HydratedIdentities_
             }
 
             message.isDemo = reader.bool();
+            continue;
+          }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.avatarVariants.push(ImageVariant.decode(reader, reader.uint32()));
             continue;
           }
         }

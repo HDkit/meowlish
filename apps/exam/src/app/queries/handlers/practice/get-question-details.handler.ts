@@ -4,6 +4,7 @@ import {
 	type IPracticeReadRepository,
 	IPracticeReadRepositoryToken,
 } from '../../../../domain/repositories/practice.read.repository';
+import { resolveFiles } from '../../../functions/resolve-files';
 import { GetQuestionDetailsQuery } from '../../practice/exam.get-question-details.query';
 import {
 	Inject,
@@ -51,10 +52,10 @@ export class GetQuestionDetailsQueryHandler
 			const urlMap = await firstValueFrom(this.fileService.getUrls({ ids: [...ids] }));
 			return {
 				...question,
-				fileUrls: question.fileUrls.map(id => urlMap.urls[id]).filter(url => url),
+				...resolveFiles(question.fileUrls, urlMap),
 				sectionContext: question.sectionContext.map(section => ({
 					...section,
-					fileUrls: section.fileUrls.map(id => urlMap.urls[id]).filter(url => url),
+					...resolveFiles(section.fileUrls, urlMap),
 				})),
 			};
 		} catch {

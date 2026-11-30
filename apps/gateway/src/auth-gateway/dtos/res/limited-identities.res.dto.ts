@@ -1,10 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ImageVariantDto } from '@server/utils';
 import { Expose, Type } from 'class-transformer';
 
 class LimitedIdentityDto {
 	@Expose()
 	@ApiPropertyOptional()
 	avatarUrl?: string;
+
+	@Expose()
+	@Type(() => ImageVariantDto)
+	@ApiPropertyOptional({
+		type: () => [ImageVariantDto],
+		description: 'Resized copies of the avatar, narrowest first; use as srcset',
+	})
+	avatarVariants?: ImageVariantDto[];
 
 	@Expose()
 	@ApiPropertyOptional()

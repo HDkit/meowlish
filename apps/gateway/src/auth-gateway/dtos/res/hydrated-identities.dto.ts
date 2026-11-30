@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ImageVariantDto } from '@server/utils';
 import { Expose, Type } from 'class-transformer';
 
 /** Profile fields safe to show anyone (served by the public hydrate routes). */
@@ -6,6 +7,14 @@ export class PublicIdentityDto {
 	@Expose()
 	@ApiPropertyOptional()
 	avatarUrl?: string;
+
+	@Expose()
+	@Type(() => ImageVariantDto)
+	@ApiPropertyOptional({
+		type: () => [ImageVariantDto],
+		description: 'Resized copies of the avatar, narrowest first; use as srcset',
+	})
+	avatarVariants?: ImageVariantDto[];
 
 	@Expose()
 	@ApiPropertyOptional()
@@ -40,6 +49,14 @@ export class HydratedIdentityDto {
 	@Expose()
 	@ApiPropertyOptional()
 	avatarUrl?: string;
+
+	@Expose()
+	@Type(() => ImageVariantDto)
+	@ApiPropertyOptional({
+		type: () => [ImageVariantDto],
+		description: 'Resized copies of the avatar, narrowest first; use as srcset',
+	})
+	avatarVariants?: ImageVariantDto[];
 
 	@Expose()
 	@ApiPropertyOptional()

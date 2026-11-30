@@ -1,3 +1,5 @@
+import { type ImageVariantReadModel } from './flash-card.read-model';
+
 /** A card's editable content on the wire (absent instead of null). */
 export interface CardContentReadModel {
 	word: string;
@@ -10,6 +12,8 @@ export interface CardContentReadModel {
 	/** URL to show: the image file's URL when there is one, else the legacy free URL. */
 	image?: string;
 	imageFileId?: string;
+	/** Resized copies of the image file, narrowest first (resolved with `image`). */
+	imageVariants: ImageVariantReadModel[];
 }
 
 export interface AddedCardChangeReadModel {
