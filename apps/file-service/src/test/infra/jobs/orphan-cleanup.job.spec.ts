@@ -23,8 +23,8 @@ describe('OrphanCleanupWorker', () => {
 			lockOrphanedFiles: jest.fn(() => {
 				calls.push(`lock:${String(inTransaction)}`);
 				return Promise.resolve([
-					{ id: 'a', isPublic: true },
-					{ id: 'b', isPublic: false },
+					{ id: 'a', isPublic: true, variantWidths: [320] },
+					{ id: 'b', isPublic: false, variantWidths: [] },
 				]);
 			}),
 			removeOrphaned: jest.fn((ids: string[]) => {
@@ -54,6 +54,15 @@ describe('OrphanCleanupWorker', () => {
 		const { worker, calls } = setup();
 		await worker.cleanupOrphans(now);
 		expect(calls).toEqual(['begin', 'lock:true', 'objects:a,b', 'rows:a,b:true', 'commit']);
+	});
+
+	it('hands the files with their variant widths to the object deletion', async () => {
+		const { worker, fileService } = setup();
+		await worker.cleanupOrphans(now);
+		expect(fileService.removeObjects).toHaveBeenCalledWith([
+			{ id: 'a', isPublic: true, variantWidths: [320] },
+			{ id: 'b', isPublic: false, variantWidths: [] },
+		]);
 	});
 
 	it('only considers files untouched for at least 24 hours', async () => {

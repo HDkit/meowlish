@@ -33,6 +33,18 @@ message GetUrlsDto {
 
 message UrlsDto {
 	map<string, string> urls = 1;
+	// Smaller copies of image files, keyed by file id. Files without variants (not images, not
+	// processed yet, or too small to need any) are left out; use `urls` for those.
+	map<string, ImageVariants> variants = 2;
+}
+
+message ImageVariant {
+	int32  width = 1;
+	string url   = 2;
+}
+
+message ImageVariants {
+	repeated ImageVariant items = 1;
 }
 
 message CheckFilesOwnedByDto {

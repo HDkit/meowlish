@@ -1,4 +1,8 @@
-import { IFileRepository } from '../../domain/repositories/file.repository';
+import {
+	IFileRepository,
+	type StoredFile,
+	type VariantSource,
+} from '../../domain/repositories/file.repository';
 import { FileMetadata } from '../../types/file-metadata.type';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { TransactionalAdapterPrisma } from '@nestjs-cls/transactional-adapter-prisma';
@@ -48,17 +52,21 @@ export class FilePrismaRepositoryImpl implements IFileRepository {
 		});
 	}
 
-	async lockOrphanedFiles(
-		untouchedSince: Date,
-		limit: number,
-	): Promise<{ id: string; isPublic: boolean }[]> {
+	async lockOrphanedFiles(untouchedSince: Date, limit: number): Promise<StoredFile[]> {
 		// `updatedAt` is a UTC timestamp without time zone, so compare against the UTC wall time.
-		return await this.txHost.tx.$queryRaw<{ id: string; isPublic: boolean }[]>`
-			SELECT "id", "isPublic" FROM "files"
+		const rows = await this.txHost.tx.$queryRaw<
+			{ id: string; isPublic: boolean; variantWidths: number[] | null }[]
+		>`
+			SELECT "id", "isPublic", "variant_widths" AS "variantWidths" FROM "files"
 			WHERE "ref_count" <= 0 AND "is_system" = false
 				AND "updatedAt" < ${untouchedSince.toISOString()}::timestamp
 			ORDER BY "updatedAt"
 			LIMIT ${limit} FOR UPDATE SKIP LOCKED`;
+		return rows.map(r => ({
+			id: r.id,
+			isPublic: r.isPublic,
+			variantWidths: r.variantWidths ?? [],
+		}));
 	}
 
 	async removeOrphaned(ids: string[]): Promise<void> {
@@ -68,11 +76,36 @@ export class FilePrismaRepositoryImpl implements IFileRepository {
 		});
 	}
 
-	async getFilesPravicySettings(ids: string[]): Promise<{ id: string; isPublic: boolean }[]> {
+	async getFilesPravicySettings(ids: string[]): Promise<StoredFile[]> {
 		return await this.txHost.tx.file.findMany({
 			where: { id: { in: ids } },
-			select: { id: true, isPublic: true },
+			select: { id: true, isPublic: true, variantWidths: true },
 		});
+	}
+
+	async findVariantSource(id: string): Promise<VariantSource | null> {
+		return await this.txHost.tx.file.findUnique({
+			where: { id: id },
+			select: { id: true, isPublic: true, variantWidths: true, mimeType: true },
+		});
+	}
+
+	async setVariants(
+		id: string,
+		variantWidths: number[],
+		size: { width: number; height: number },
+	): Promise<boolean> {
+		// updateMany: a deleted row is a 0 count, not a P2025 error. (`@updatedAt` moves, which
+		// only matters for orphans; processing runs right after the upload anyway.)
+		const { count } = await this.txHost.tx.file.updateMany({
+			where: { id: id },
+			data: {
+				variantWidths: variantWidths,
+				width: size.width,
+				height: size.height,
+			},
+		});
+		return count > 0;
 	}
 
 	async findIdsUploadedBy(ids: string[], userId: string): Promise<string[]> {

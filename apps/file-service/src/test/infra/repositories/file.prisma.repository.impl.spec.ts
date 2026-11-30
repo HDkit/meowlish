@@ -65,7 +65,10 @@ describe('FilePrismaRepositoryImpl.decrementRef', () => {
 
 describe('FilePrismaRepositoryImpl.lockOrphanedFiles', () => {
 	const setup = () => {
-		const queryRaw = jest.fn().mockResolvedValue([{ id: 'a', isPublic: true }]);
+		const queryRaw = jest.fn().mockResolvedValue([
+			{ id: 'a', isPublic: true, variantWidths: [320, 640] },
+			{ id: 'b', isPublic: false, variantWidths: null },
+		]);
 		const repo = new FilePrismaRepositoryImpl({ tx: { $queryRaw: queryRaw } } as never);
 		const sql = () => {
 			const [strings] = queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
@@ -79,8 +82,10 @@ describe('FilePrismaRepositoryImpl.lockOrphanedFiles', () => {
 		const { repo, sql, params } = setup();
 		const cutoff = new Date('2026-11-12T11:00:00Z');
 		await expect(repo.lockOrphanedFiles(cutoff, 100)).resolves.toEqual([
-			{ id: 'a', isPublic: true },
+			{ id: 'a', isPublic: true, variantWidths: [320, 640] },
+			{ id: 'b', isPublic: false, variantWidths: [] },
 		]);
+		expect(sql()).toContain('"variant_widths" AS "variantWidths"');
 		expect(sql()).toContain('"ref_count" <= 0');
 		expect(sql()).toContain('"is_system" = false');
 		expect(sql()).toContain('"updatedAt" < ?::timestamp');
@@ -109,5 +114,31 @@ describe('FilePrismaRepositoryImpl.removeOrphaned', () => {
 		} as never);
 		await repo.removeOrphaned([]);
 		expect(deleteMany).not.toHaveBeenCalled();
+	});
+});
+
+describe('FilePrismaRepositoryImpl.setVariants', () => {
+	const setup = (count: number) => {
+		const updateMany = jest.fn().mockResolvedValue({ count: count });
+		const repo = new FilePrismaRepositoryImpl({
+			tx: { file: { updateMany: updateMany } },
+		} as never);
+		return { repo: repo, updateMany: updateMany };
+	};
+
+	it('records the widths and the original size', async () => {
+		const { repo, updateMany } = setup(1);
+		await expect(repo.setVariants('a', [320, 640], { width: 1000, height: 500 })).resolves.toBe(
+			true,
+		);
+		expect(updateMany).toHaveBeenCalledWith({
+			where: { id: 'a' },
+			data: { variantWidths: [320, 640], width: 1000, height: 500 },
+		});
+	});
+
+	it('reports a row deleted meanwhile instead of throwing', async () => {
+		const { repo } = setup(0);
+		await expect(repo.setVariants('gone', [320], { width: 400, height: 400 })).resolves.toBe(false);
 	});
 });

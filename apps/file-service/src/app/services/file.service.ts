@@ -2,17 +2,30 @@ import { IEnvVars } from '../../configs/config';
 import {
 	type IFileRepository,
 	IFileRepositoryToken,
+	type StoredFile,
 } from '../../domain/repositories/file.repository';
 import { FileMetadata } from '../../types/file-metadata.type';
-import { BadRequestException, Inject, Injectable, OnModuleInit } from '@nestjs/common';
+import { VARIANT_WIDTHS, variantKey } from './image-variants';
+import { BadRequestException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Client, PostPolicy } from 'minio';
+import { Client, NotificationConfig, ObjectCreatedPost, PostPolicy, QueueConfig } from 'minio';
 import { MINIO_CONNECTION } from 'nestjs-minio';
+
+export interface FileUrls {
+	urls: Record<string, string>;
+	/** Resized copies per file id, narrowest first. Files with none are left out. */
+	variants: Record<string, { width: number; url: string }[]>;
+}
 
 @Injectable()
 export class FileService implements OnModuleInit {
-	private readonly MINIO_PUBLIC_BUCKET_NAME = 'public';
-	private readonly MINIO_PRIVATE_BUCKET_NAME = 'private';
+	private readonly logger = new Logger(FileService.name);
+	static readonly PUBLIC_BUCKET = 'public';
+	static readonly PRIVATE_BUCKET = 'private';
+	private readonly MINIO_PUBLIC_BUCKET_NAME = FileService.PUBLIC_BUCKET;
+	private readonly MINIO_PRIVATE_BUCKET_NAME = FileService.PRIVATE_BUCKET;
+	/** Private download URLs (originals and variants) expire after this long. */
+	private readonly DOWNLOAD_URL_EXPIRY_SECONDS = 60 * 5;
 	/** Upload URLs are short-lived: long enough to start a transfer, too short to hoard. */
 	static readonly UPLOAD_URL_EXPIRY_SECONDS = 15 * 60;
 	private readonly MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -110,6 +123,32 @@ export class FileService implements OnModuleInit {
 			this.MINIO_PUBLIC_BUCKET_NAME,
 			JSON.stringify(publicReadPolicy),
 		);
+
+		await this.subscribeToUploads();
+	}
+
+	/**
+	 * Asks MinIO to publish browser uploads (presigned POSTs) to RabbitMQ, where
+	 * `ImageUploadedHandler` queues their variants. Only `Post`: the variants themselves are written
+	 * with PUT, so they don't trigger another event. Without `MINIO_NOTIFY_ARN` (or if MinIO lacks
+	 * that target) no variants are made and originals are served as before.
+	 */
+	private async subscribeToUploads(): Promise<void> {
+		const arn = this.configService.get('objStorage', { infer: true })?.notifyArn;
+		if (!arn) return;
+		for (const bucket of [this.MINIO_PUBLIC_BUCKET_NAME, this.MINIO_PRIVATE_BUCKET_NAME]) {
+			const queue = new QueueConfig(arn);
+			queue.addEvent(ObjectCreatedPost);
+			const notification = new NotificationConfig();
+			notification.add(queue);
+			try {
+				await this.minioClient.setBucketNotification(bucket, notification);
+			} catch (err: unknown) {
+				this.logger.error(
+					`Could not subscribe bucket ${bucket} to ${arn}; image variants won't be generated: ${String(err)}`,
+				);
+			}
+		}
 	}
 
 	async getPresignedUrl(
@@ -162,10 +201,13 @@ export class FileService implements OnModuleInit {
 	}
 
 	/**
-	 * Deletes the files' objects from their buckets. Returns the ids whose object is gone; ids
-	 * the storage refused to delete are left out so their rows are kept and retried later.
+	 * Deletes the files' objects from their buckets: the original, the recorded variants, and every
+	 * variant key the current widths could have produced (a job that failed after writing some of
+	 * them never recorded them; deleting a missing key is not an error). Returns the ids whose
+	 * objects are all gone; a file with any key the storage refused to delete is left out, so its
+	 * row is kept and the whole file is retried later (no variant outlives its row).
 	 */
-	async removeObjects(files: { id: string; isPublic: boolean }[]): Promise<string[]> {
+	async removeObjects(files: StoredFile[]): Promise<string[]> {
 		const failed = new Set<string>();
 		const grouped = Object.groupBy(files, f => (f.isPublic ? 'public' : 'private'));
 		for (const [bucket, group] of [
@@ -173,21 +215,24 @@ export class FileService implements OnModuleInit {
 			[this.MINIO_PRIVATE_BUCKET_NAME, grouped.private],
 		] as const) {
 			if (!group?.length) continue;
-			const results = await this.minioClient.removeObjects(
-				bucket,
-				group.map(f => f.id),
-			);
-			for (const key of failedObjectKeys(results)) failed.add(key);
+			const owner = new Map<string, string>();
+			for (const f of group) {
+				owner.set(f.id, f.id);
+				for (const width of new Set([...f.variantWidths, ...VARIANT_WIDTHS]))
+					owner.set(variantKey(f.id, width), f.id);
+			}
+			const results = await this.minioClient.removeObjects(bucket, [...owner.keys()]);
+			for (const key of failedObjectKeys(results)) failed.add(owner.get(key) ?? key);
 		}
 		return files.map(f => f.id).filter(id => !failed.has(id));
 	}
 
 	/**
-	 *
-	 * @returns An object mapping file id to the correct url, if the file could not be found
-	 *  Missing files are NOT included.
+	 * URLs the browser can load, per file id: the original in `urls` and, for processed images,
+	 * the resized copies in `variants`. Unknown ids are left out of both. Public files get plain
+	 * URLs; private ones are presigned (every variant separately) for 5 minutes.
 	 */
-	async getFilesUrls(ids: string[]): Promise<Record<string, string>> {
+	async getFilesUrls(ids: string[]): Promise<FileUrls> {
 		const minioEnvs = this.configService.getOrThrow('objStorage', { infer: true });
 		const env = this.configService.getOrThrow('env', { infer: true });
 		// Absolute URL (scheme included) so browsers don't treat it as a relative path.
@@ -195,22 +240,31 @@ export class FileService implements OnModuleInit {
 			minioEnvs.publicUrl ??
 			`${(minioEnvs.useSSL ?? env === 'production') ? 'https' : 'http'}://${minioEnvs.host}${minioEnvs.port ? `:${minioEnvs.port}` : ''}`
 		).replace(/\/+$/, '');
-		const filesPrivacySettings = await this.fileRepository.getFilesPravicySettings(ids);
-		const grouped = Object.groupBy(filesPrivacySettings, f => (f.isPublic ? 'public' : 'private'));
-		const idMap: Record<string, string> = {};
-		(grouped.public || []).forEach(f => {
-			idMap[f.id] = `${publicBase}/${this.MINIO_PUBLIC_BUCKET_NAME}/${f.id}`;
-		});
-		await Promise.all(
-			(grouped.private || []).map(async f => {
-				idMap[f.id] = await this.signingClient.presignedGetObject(
+		const urlOf = async (file: StoredFile, key: string): Promise<string> =>
+			file.isPublic ?
+				`${publicBase}/${this.MINIO_PUBLIC_BUCKET_NAME}/${key}`
+			:	await this.signingClient.presignedGetObject(
 					this.MINIO_PRIVATE_BUCKET_NAME,
-					f.id,
-					60 * 5,
+					key,
+					this.DOWNLOAD_URL_EXPIRY_SECONDS,
+				);
+
+		const files = await this.fileRepository.getFilesPravicySettings(ids);
+		const result: FileUrls = { urls: {}, variants: {} };
+		await Promise.all(
+			files.map(async f => {
+				result.urls[f.id] = await urlOf(f, f.id);
+				if (f.variantWidths.length === 0) return;
+				const widths = [...f.variantWidths].sort((a, b) => a - b);
+				result.variants[f.id] = await Promise.all(
+					widths.map(async width => ({
+						width: width,
+						url: await urlOf(f, variantKey(f.id, width)),
+					})),
 				);
 			}),
 		);
-		return idMap;
+		return result;
 	}
 
 	/**

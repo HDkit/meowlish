@@ -13,10 +13,12 @@ class SwcrcDirPlugin {
 	}
 }
 
-/** BullMQ imports the processor file and needs its default export, so the worker entry keeps it. */
+/** BullMQ imports the processor files and needs their default export, so those entries keep it. */
 class WorkerEntryExportsPlugin {
 	apply(compiler) {
-		compiler.options.entry.worker.library = { type: 'commonjs2' };
+		for (const name of ['worker', 'image-worker']) {
+			compiler.options.entry[name].library = { type: 'commonjs2' };
+		}
 	}
 }
 
@@ -33,8 +35,12 @@ module.exports = {
 			target: 'node',
 			compiler: 'swc',
 			main: './src/main.ts',
-			// BullMQ processor file, loaded by its worker thread (see the queue's registerQueue)
-			additionalEntryPoints: [{ entryName: 'worker', entryPath: './src/worker.ts' }],
+			// BullMQ processor files (see the queues' registerQueue): `worker` runs in a worker thread,
+			// `image-worker` in a forked child process
+			additionalEntryPoints: [
+				{ entryName: 'worker', entryPath: './src/worker.ts' },
+				{ entryName: 'image-worker', entryPath: './src/image-worker.ts' },
+			],
 			tsConfig: './tsconfig.app.json',
 			// assets: ['./src/assets'],
 			optimization: false,

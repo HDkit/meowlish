@@ -10,6 +10,11 @@ model File {
   uploadedBy String? @map("uploaded_by")
   // Platform-owned media (seeded content). Only these rows are exempt from orphan cleanup.
   isSystem  Boolean  @default(false) @map("is_system")
+  // Widths of the resized WebP copies stored at `<id>/w<width>.webp` (images only).
+  variantWidths Int[] @default([]) @map("variant_widths")
+  // Pixel size of the original image, set when its variants are generated.
+  width     Int?
+  height    Int?
 
   @@index([uploadedBy])
   @@map("files")

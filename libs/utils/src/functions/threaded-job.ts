@@ -5,6 +5,8 @@ import { AppLoggerService } from '@server/logger';
 /** The part of a BullMQ (sandboxed) job a threaded handler reads. */
 export interface ThreadedJob {
 	name: string;
+	/** The job's payload, as queued (untrusted shape: validate it). */
+	data?: unknown;
 }
 
 export interface ThreadedJobHandler {
@@ -12,10 +14,11 @@ export interface ThreadedJobHandler {
 }
 
 /**
- * Builds the default export of a BullMQ processor file run in a worker thread
- * (`registerQueue({ processors: [{ path, useWorkerThreads: true }] })`). The thread has no access
- * to the main app's DI container, so the first job boots a Nest application context from `module`
- * (which should hold only what the job needs) and later jobs on the same thread reuse it.
+ * Builds the default export of a BullMQ sandboxed processor file, run either in a worker thread
+ * (`registerQueue({ processors: [{ path, useWorkerThreads: true }] })`) or in a forked child
+ * process (`useWorkerThreads: false`). Either way it has no access to the main app's DI container,
+ * so the first job boots a Nest application context from `module` (which should hold only what the
+ * job needs) and later jobs in the same thread or process reuse it.
  */
 export const threadedJobProcessor = (
 	module: Type,

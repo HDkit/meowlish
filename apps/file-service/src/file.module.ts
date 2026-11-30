@@ -1,5 +1,6 @@
 import { IntegrationEventHandlers } from './app/events/handlers';
 import { FileService } from './app/services/file.service';
+import { IMAGE_VARIANTS_QUEUE } from './app/services/image-variants';
 import { bullConfig } from './configs/bullmq.config';
 import { config } from './configs/config';
 import { minioConfig } from './configs/minio.config';
@@ -79,6 +80,14 @@ const rmqSubModule = RabbitMQModule.forRootAsync({
 			name: 'file',
 			// jobs run in a worker thread (worker.ts, its own bundle next to main.js)
 			processors: [{ path: join(__dirname, 'worker.js'), useWorkerThreads: true }],
+		}),
+		BullModule.registerQueue({
+			name: IMAGE_VARIANTS_QUEUE,
+			// Image resizing runs in forked child processes (image-worker.ts, its own bundle), not a
+			// worker thread: native decoding that crashes or balloons memory takes down only the child.
+			processors: [
+				{ path: join(__dirname, 'image-worker.js'), useWorkerThreads: false, concurrency: 2 },
+			],
 		}),
 		rmqSubModule,
 		NestMinioModule.registerAsync({ inject: [ConfigService], useFactory: minioConfig }),
