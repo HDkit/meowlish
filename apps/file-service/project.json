@@ -28,6 +28,14 @@
 			"inputs": ["{projectRoot}/prisma/**/*.prisma"],
 			"defaultConfiguration": "development"
 		},
+		"backfill-image-variants": {
+			"executor": "nx:run-commands",
+			"options": {
+				"cwd": "apps/file-service",
+				"command": "pnpm exec tsx scripts/backfill-image-variants.ts {args}"
+			},
+			"cache": false
+		},
 		"prisma:seed": {
 			"executor": "nx:run-commands",
 			"options": {

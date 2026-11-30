@@ -1,3 +1,5 @@
+import { type JobsOptions } from 'bullmq';
+
 /** Widths (px) of the resized copies made for uploaded images. Never wider than the original. */
 export const VARIANT_WIDTHS = [320, 640, 1280] as const;
 
@@ -19,3 +21,15 @@ export const GENERATE_IMAGE_VARIANTS_JOB = 'generate-image-variants';
 export interface GenerateImageVariantsJobData {
 	fileId: string;
 }
+
+/**
+ * BullMQ options for a file's variants job: the job id dedupes it (a redelivered upload event or a
+ * re-run backfill doesn't queue it twice), and storage hiccups are retried.
+ */
+export const imageVariantsJobOptions = (fileId: string): JobsOptions => ({
+	jobId: `variants-${fileId}`,
+	attempts: 3,
+	backoff: { type: 'exponential', delay: 5_000 },
+	removeOnComplete: true,
+	removeOnFail: { count: 1000 },
+});

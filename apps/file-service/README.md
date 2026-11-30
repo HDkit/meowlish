@@ -65,6 +65,15 @@ pnpm exec nx run file-service:serve
 pnpm exec nx run file-service:test
 ```
 
+Images uploaded before image variants existed have none. Queue them once (the running file-service makes them, in its forked image workers; re-runs only queue what is still missing, i.e. images with no `width` yet):
+
+```sh
+pnpm exec nx run file-service:backfill-image-variants -- --dry-run   # count only
+pnpm exec nx run file-service:backfill-image-variants                # queue them (--limit N for a batch)
+```
+
+The script (`scripts/backfill-image-variants.ts`) reads the app's env; `POSTGRES_URL` wins over `POSTGRES_*`, and `apps/file-service/.env` fills in unset variables.
+
 Also `prisma:push` and `prisma:migrate:reset`. The seed needs the `eng-media/` folder (system media); `pnpm db:setup` also generates and uploads placeholder media (`scripts/dev-media/`). Ports: gRPC 50056 locally (`.env.example`), 50050 in Docker; health 9106. Docker host access through `envoy-file-service` on 8086. Needs Postgres, Redis, RabbitMQ and MinIO.
 
 ## More

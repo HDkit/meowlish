@@ -165,6 +165,8 @@ Published by `apps/exam/src/app/events/publishers/attempt-scored.publisher.ts` a
 
 Storage and database errors propagate, so BullMQ retries the job (3 attempts). A job that fails after writing some copies leaves them unrecorded; the orphan cleanup deletes them with the file.
 
+Images uploaded before variants existed are queued once with `nx run file-service:backfill-image-variants` (`scripts/backfill-image-variants.ts` → `backfillImageVariants` in `src/app/services/image-variants-backfill.ts`): JPEG/PNG rows with `width IS NULL`, in id order, 500 per batch, same job and job id as on upload, so a re-run is harmless. Processed images always get `width`, even when too small for any copy; only undecodable or missing originals are queued again.
+
 #### BullMQ `cleanup-orphaned-files` (every 5 min)
 
 `apps/file-service/src/infra/jobs/orphan-cleanup.job.ts`. `OrphanCleanupScheduler.onModuleInit` adds a repeatable job (`jobId: 'cleanup-orphaned-files'`, `repeat.every: 300 000 ms`) to queue `file` (Redis from `bullmq.config.ts`). The job runs in a worker thread (`processors: [{ path: 'worker.js', useWorkerThreads: true }]` in `file.module.ts`): `src/worker.ts` boots `WorkerModule` (config, Prisma, CLS, MinIO, `FileService`, logger) once per thread and calls `OrphanCleanupWorker.process`:

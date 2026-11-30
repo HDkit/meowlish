@@ -8,6 +8,7 @@ import {
 	type GenerateImageVariantsJobData,
 	IMAGE_VARIANTS_QUEUE,
 	VARIANT_SOURCE_MIME_TYPES,
+	imageVariantsJobOptions,
 } from '../../services/image-variants';
 import { RabbitPayload, RabbitSubscribe } from '@golevelup/nestjs-rabbitmq';
 import { Transactional } from '@nestjs-cls/transactional';
@@ -95,13 +96,7 @@ export class ImageUploadedHandler {
 			await this.queue.add(
 				GENERATE_IMAGE_VARIANTS_JOB,
 				{ fileId: file.id },
-				{
-					jobId: `variants-${file.id}`,
-					attempts: 3,
-					backoff: { type: 'exponential', delay: 5_000 },
-					removeOnComplete: true,
-					removeOnFail: { count: 1000 },
-				},
+				imageVariantsJobOptions(file.id),
 			);
 		}
 	}
