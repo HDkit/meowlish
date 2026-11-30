@@ -161,21 +161,21 @@ Imported through their `@server/*` alias (never by relative path). Build and tes
 
 ## 5. Architectural patterns used
 
-| Pattern                                                                  | Where                                                                                                                              |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| DDD layers `presentation/app/domain/infra` + CQRS (`@nestjs/cqrs`)       | auth, exam, achievement, file-service, live (partly: `app/services`), notification. resource uses plain services in `app/services` |
-| Database per service, Prisma client per service (`@prisma-client/<svc>`) | `apps/*/prisma/schema/`                                                                                                            |
-| `@nestjs-cls/transactional` (`TransactionHost`, `@Transactional()`)      | all DB access                                                                                                                      |
-| Transactional outbox + relay, idempotent inbox                           | `libs/messaging` ([messaging.md](messaging.md))                                                                                    |
-| Per-consumer retry queues + DLQ                                          | `defineConsumerQueue` ([messaging.md](messaging.md))                                                                               |
-| Ownership decided by the owning service (requester pattern)              | exam, resource, live, file attachments ([authorization.md](authorization.md))                                                      |
-| File reference counting through events                                   | auth avatars, exam files, report attachments, flash card images → file-service                                                     |
-| Optimistic locking with in-process retry                                 | exam `attempts.version`, achievement criteria `version`, `retryOnConflict`                                                         |
-| Periodic jobs (BullMQ on Redis)                                          | auth/exam `publish-deleted-files` every 60 s; file-service `cleanup-orphaned-files` every 5 min                                    |
-| Readable slugs (set once, id or slug accepted)                           | exams, blog posts, forum threads (`slugify` / `nextFreeSlug` in `@server/utils`)                                                   |
-| Contract-first gRPC                                                      | `proto/*.proto` → `libs/generated`                                                                                                 |
-| Config validated at boot (zod)                                           | `apps/<svc>/src/configs/config.ts`                                                                                                 |
-| `main.ts` → `startTelemetry()` → `bootstrap.ts`                          | every app (`libs/telemetry/src/lib/start-telemetry.ts`)                                                                            |
+| Pattern                                                                  | Where                                                                                                                                           |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| DDD layers `presentation/app/domain/infra` + CQRS (`@nestjs/cqrs`)       | auth, exam, achievement, file-service, live (partly: `app/services`), notification. resource uses plain services in `app/services`              |
+| Database per service, Prisma client per service (`@prisma-client/<svc>`) | `apps/*/prisma/schema/`                                                                                                                         |
+| `@nestjs-cls/transactional` (`TransactionHost`, `@Transactional()`)      | all DB access                                                                                                                                   |
+| Transactional outbox + relay, idempotent inbox                           | `libs/messaging` ([messaging.md](messaging.md))                                                                                                 |
+| Per-consumer retry queues + DLQ                                          | `defineConsumerQueue` ([messaging.md](messaging.md))                                                                                            |
+| Ownership decided by the owning service (requester pattern)              | exam, resource, live, file attachments ([authorization.md](authorization.md))                                                                   |
+| File reference counting through events                                   | auth avatars, exam files, report attachments, flash card images → file-service                                                                  |
+| Optimistic locking with in-process retry                                 | exam `attempts.version`, achievement criteria `version`, `retryOnConflict`                                                                      |
+| Periodic jobs (BullMQ on Redis)                                          | auth/exam `publish-deleted-files` every 60 s; file-service `cleanup-orphaned-files` every 5 min; each runs in a worker thread (`src/worker.ts`) |
+| Readable slugs (set once, id or slug accepted)                           | exams, blog posts, forum threads (`slugify` / `nextFreeSlug` in `@server/utils`)                                                                |
+| Contract-first gRPC                                                      | `proto/*.proto` → `libs/generated`                                                                                                              |
+| Config validated at boot (zod)                                           | `apps/<svc>/src/configs/config.ts`                                                                                                              |
+| `main.ts` → `startTelemetry()` → `bootstrap.ts`                          | every app (`libs/telemetry/src/lib/start-telemetry.ts`)                                                                                         |
 
 ## 6. Observability in one paragraph
 

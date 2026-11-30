@@ -5,11 +5,12 @@ import {
 } from '../../domain/repositories/file.repository';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import type { TransactionalAdapterPrisma } from '@nestjs-cls/transactional-adapter-prisma';
-import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
+import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import type { PrismaClient } from '@prisma-client/file';
 import { AppLoggerService } from '@server/logger';
-import { Job, Queue } from 'bullmq';
+import { type ThreadedJob, type ThreadedJobHandler } from '@server/utils';
+import { Queue } from 'bullmq';
 
 /**
  * Only files untouched (not uploaded or re-referenced) for this long are cleaned up. A day, so a
@@ -21,18 +22,20 @@ const ORPHAN_BATCH_SIZE = 500;
 /** The transaction holds the row locks while the objects are deleted. */
 const CLEANUP_TRANSACTION_TIMEOUT_MS = 60_000;
 
-@Processor('file')
-export class OrphanCleanupWorker extends WorkerHost {
+/**
+ * Runs in a worker thread, not in the main app: `worker.ts` boots `WorkerModule` and calls
+ * `process` for each job on the 'file' queue.
+ */
+@Injectable()
+export class OrphanCleanupWorker implements ThreadedJobHandler {
 	constructor(
 		@Inject(IFileRepositoryToken) private readonly fileRepository: IFileRepository,
 		private readonly fileService: FileService,
 		private readonly logger: AppLoggerService,
 		private readonly txHost: TransactionHost<TransactionalAdapterPrisma<PrismaClient>>,
-	) {
-		super();
-	}
+	) {}
 
-	async process(job: Job) {
+	async process(job: ThreadedJob): Promise<void> {
 		try {
 			if (job.name !== 'cleanup-orphaned-files') return;
 			await this.cleanupOrphans();

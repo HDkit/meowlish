@@ -13,6 +13,13 @@ class SwcrcDirPlugin {
 	}
 }
 
+/** BullMQ imports the processor file and needs its default export, so the worker entry keeps it. */
+class WorkerEntryExportsPlugin {
+	apply(compiler) {
+		compiler.options.entry.worker.library = { type: 'commonjs2' };
+	}
+}
+
 module.exports = {
 	output: {
 		path: join(__dirname, '../../dist/apps/file-service'),
@@ -26,6 +33,8 @@ module.exports = {
 			target: 'node',
 			compiler: 'swc',
 			main: './src/main.ts',
+			// BullMQ processor file, loaded by its worker thread (see the queue's registerQueue)
+			additionalEntryPoints: [{ entryName: 'worker', entryPath: './src/worker.ts' }],
 			tsConfig: './tsconfig.app.json',
 			// assets: ['./src/assets'],
 			optimization: false,
@@ -34,5 +43,6 @@ module.exports = {
 			sourceMap: true,
 		}),
 		new SwcrcDirPlugin(),
+		new WorkerEntryExportsPlugin(),
 	],
 };

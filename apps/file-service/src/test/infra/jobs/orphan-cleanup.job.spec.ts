@@ -91,7 +91,7 @@ describe('OrphanCleanupWorker', () => {
 	it('logs instead of failing the job', async () => {
 		const { worker, logger, fileService } = setup();
 		fileService.removeObjects.mockRejectedValueOnce(new Error('minio down'));
-		await worker.process({ name: 'cleanup-orphaned-files' } as never);
+		await worker.process({ name: 'cleanup-orphaned-files' });
 		expect(logger.error).toHaveBeenCalled();
 	});
 });

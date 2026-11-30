@@ -145,7 +145,7 @@ Published by `apps/exam/src/app/events/publishers/attempt-scored.publisher.ts` a
 
 #### BullMQ `cleanup-orphaned-files` (every 5 min)
 
-`apps/file-service/src/infra/jobs/orphan-cleanup.job.ts`. `OrphanCleanupScheduler.onModuleInit` adds a repeatable job (`jobId: 'cleanup-orphaned-files'`, `repeat.every: 300 000 ms`) to queue `file` (Redis from `bullmq.config.ts`). `OrphanCleanupWorker.process`:
+`apps/file-service/src/infra/jobs/orphan-cleanup.job.ts`. `OrphanCleanupScheduler.onModuleInit` adds a repeatable job (`jobId: 'cleanup-orphaned-files'`, `repeat.every: 300 000 ms`) to queue `file` (Redis from `bullmq.config.ts`). The job runs in a worker thread (`processors: [{ path: 'worker.js', useWorkerThreads: true }]` in `file.module.ts`): `src/worker.ts` boots `WorkerModule` (config, Prisma, CLS, MinIO, `FileService`, logger) once per thread and calls `OrphanCleanupWorker.process`:
 
 1. One transaction, timeout 60 s.
 2. `lockOrphanedFiles`: raw `SELECT id, "isPublic" FROM files WHERE ref_count <= 0 AND is_system = false AND "updatedAt" < now - 24 h ORDER BY "updatedAt" LIMIT 500 FOR UPDATE SKIP LOCKED`.

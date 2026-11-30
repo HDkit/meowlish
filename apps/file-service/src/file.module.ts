@@ -5,7 +5,7 @@ import { config } from './configs/config';
 import { minioConfig } from './configs/minio.config';
 import { rmqSubConfig } from './configs/rmq.sub.config';
 import { IFileRepositoryToken } from './domain/repositories/file.repository';
-import { OrphanCleanupScheduler, OrphanCleanupWorker } from './infra/jobs/orphan-cleanup.job';
+import { OrphanCleanupScheduler } from './infra/jobs/orphan-cleanup.job';
 import { FilePrismaRepositoryImpl } from './infra/repositories/file.prisma.repository.impl';
 import { FileController } from './presentation/controllers/file.controller';
 import { RabbitMQModule } from '@golevelup/nestjs-rabbitmq';
@@ -28,6 +28,7 @@ import {
 } from '@server/utils';
 import { ClsGuard, ClsModule } from 'nestjs-cls';
 import { NestMinioModule } from 'nestjs-minio';
+import { join } from 'path';
 
 const databaseModule = DatabaseModule.forRoot(PrismaClient);
 // shared with MessagingModule so OutboxRelay can resolve AmqpConnectionManager
@@ -74,7 +75,11 @@ const rmqSubModule = RabbitMQModule.forRootAsync({
 			],
 		}),
 		BullModule.forRootAsync({ inject: [ConfigService], useFactory: bullConfig }),
-		BullModule.registerQueue({ name: 'file' }),
+		BullModule.registerQueue({
+			name: 'file',
+			// jobs run in a worker thread (worker.ts, its own bundle next to main.js)
+			processors: [{ path: join(__dirname, 'worker.js'), useWorkerThreads: true }],
+		}),
 		rmqSubModule,
 		NestMinioModule.registerAsync({ inject: [ConfigService], useFactory: minioConfig }),
 		LoggerModule.forRoot({ appName: 'FileModule' }),
@@ -83,7 +88,6 @@ const rmqSubModule = RabbitMQModule.forRootAsync({
 		FileService,
 		...IntegrationEventHandlers,
 		OrphanCleanupScheduler,
-		OrphanCleanupWorker,
 		{
 			provide: IFileRepositoryToken,
 			useClass: FilePrismaRepositoryImpl,

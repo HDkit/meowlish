@@ -493,7 +493,7 @@ RabbitMQ consumer of exam's own `exam.attempt.submitted` (queue `exam.events.att
 
 `FilesRemovedScheduler` (`apps/exam/src/app/events/publishers/files-removed.publisher.ts`) adds a repeatable job `publish-deleted-files` to BullMQ queue `exam` (Redis from `configs/bullmq.config.ts`) on startup. The job has fixed `jobId` `publish-deleted-files` and runs every 60 000 ms.
 
-`FilesRemovedPublisher` (`@Processor('exam')`) loops over `publishBatch()` (`@UseCls() @Transactional()`):
+The job runs in a worker thread: `exam.module.ts` registers the queue with `processors: [{ path: 'worker.js', useWorkerThreads: true }]`, and `src/worker.ts` boots `WorkerModule` (config, Prisma, CLS, outbox without relay, logger) once per thread. There `FilesRemovedPublisher` loops over `publishBatch()` (`@UseCls() @Transactional()`):
 
 1. `getAndRemoveDeletedFileIds(100)` runs `DELETE … FOR UPDATE SKIP LOCKED … RETURNING file_id, count` on `deleted_files`.
 2. In the same transaction it writes outbox `exam.files.removed` `{ files: [{ id, count }] }` (envelope).
