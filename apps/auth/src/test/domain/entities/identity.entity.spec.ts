@@ -1,7 +1,8 @@
 import { Credential } from '../../../domain/entities/credential.entity';
 import { Identity } from '../../../domain/entities/identity.entity';
+import { IdentityAvatarUpdatedEvent } from '../../../domain/events/identity-update.events';
 import { LoginType } from '../../../enums/login-type.enum';
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 
 const mailCred = () =>
 	new Credential({
@@ -93,5 +94,29 @@ describe('Identity.deleteCredential', () => {
 		const identity = new Identity({ id: 'i3', username: 'u', credentials: [googleCred()] });
 		expect(() => identity.deleteCredential('google')).toThrow(ConflictException);
 		expect(identity.credentials).toHaveLength(1);
+	});
+});
+
+describe('Identity.updateDetails partial update', () => {
+	it('leaves undefined fields as they are and clears null ones', () => {
+		const identity = new Identity({ username: 'u', fullName: 'F', bio: 'B' });
+		identity.updateDetails({ bio: null });
+		expect(identity).toMatchObject({ username: 'u', fullName: 'F', bio: null });
+	});
+
+	it.each(['', '  '])('refuses a blank new username %p', username => {
+		const identity = new Identity({ username: 'u' });
+		expect(() => identity.updateDetails({ username: username })).toThrow(BadRequestException);
+		expect(identity.username).toBe('u');
+	});
+
+	it('raises the avatar event only when the avatar actually changes', () => {
+		const identity = new Identity({ username: 'u', avatarFileId: 'f1' });
+		identity.updateDetails({ avatarFileId: 'f1', fullName: 'x' });
+		expect(identity.getUncommittedEvents()).toHaveLength(0);
+		identity.updateDetails({ avatarFileId: null });
+		expect(identity.getUncommittedEvents()).toEqual([
+			new IdentityAvatarUpdatedEvent({ identityId: identity.id, avatarFileId: null }),
+		]);
 	});
 });

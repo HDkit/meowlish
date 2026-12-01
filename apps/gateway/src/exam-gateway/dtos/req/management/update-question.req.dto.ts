@@ -27,7 +27,7 @@ class AddChoiceDto implements exam.UpdateQuestionDto_AddChoice {
 	isCorrect!: boolean;
 }
 
-class UpdateChoiceDto implements exam.UpdateQuestionDto_UpdateChoice {
+class UpdateChoiceDto implements Omit<exam.UpdateQuestionDto_UpdateChoice, 'content'> {
 	@IsString()
 	@ApiProperty()
 	id!: string;
@@ -39,8 +39,8 @@ class UpdateChoiceDto implements exam.UpdateQuestionDto_UpdateChoice {
 
 	@IsOptional()
 	@IsString()
-	@ApiPropertyOptional()
-	content?: string;
+	@ApiPropertyOptional({ type: String, nullable: true, description: '`null` clears it' })
+	content?: string | null;
 
 	@IsBoolean()
 	@IsOptional()
@@ -49,13 +49,13 @@ class UpdateChoiceDto implements exam.UpdateQuestionDto_UpdateChoice {
 
 	@IsBoolean()
 	@IsOptional()
-	@ApiPropertyOptional()
+	@ApiPropertyOptional({ deprecated: true, description: 'Send `"content": null` instead' })
 	setContentNull?: boolean;
 }
 
 export class UpdateQuestionDto implements Omit<
 	exam.UpdateQuestionDto,
-	'id' | 'requesterId' | 'privileged'
+	'id' | 'requesterId' | 'privileged' | 'updateChoices'
 > {
 	@Type(() => AddChoiceDto)
 	@IsArray()

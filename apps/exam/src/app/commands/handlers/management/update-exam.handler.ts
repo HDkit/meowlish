@@ -14,7 +14,11 @@ export class UpdateExamHandler implements ICommandHandler<UpdateExamCommand> {
 		const payload = command.payload;
 		const exam = await this.examRepository.findOne(payload.id);
 		if (!exam) throw new NotFoundException('Exam not found');
-		exam.updateDetails(payload);
+		exam.updateDetails({
+			title: payload.title,
+			duration: payload.duration,
+			description: payload.description,
+		});
 		if (payload.addTags) payload.addTags.forEach(t => exam.addTag(t));
 		if (payload.removeTags) payload.removeTags.forEach(t => exam.removeTag(t));
 		await this.examRepository.save(exam);

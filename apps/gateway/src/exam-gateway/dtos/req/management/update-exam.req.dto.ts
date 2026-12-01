@@ -12,12 +12,12 @@ import {
 
 export class UpdateExamDto implements Omit<
 	exam.UpdateExamDto,
-	'id' | 'requesterId' | 'privileged'
+	'id' | 'requesterId' | 'privileged' | 'description'
 > {
 	@IsOptional()
 	@IsString()
-	@ApiPropertyOptional()
-	description?: string;
+	@ApiPropertyOptional({ type: String, nullable: true, description: '`null` clears it' })
+	description?: string | null;
 
 	@IsInt()
 	@IsOptional()
@@ -27,7 +27,7 @@ export class UpdateExamDto implements Omit<
 
 	@IsBoolean()
 	@IsOptional()
-	@ApiPropertyOptional()
+	@ApiPropertyOptional({ deprecated: true, description: 'Send `"description": null` instead' })
 	setDescriptionNull?: boolean;
 
 	@IsOptional()

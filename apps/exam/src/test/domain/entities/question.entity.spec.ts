@@ -79,3 +79,31 @@ describe('Question single correct choice on updates (C14)', () => {
 		expect(() => question.assertChoicesConsistent()).not.toThrow();
 	});
 });
+
+describe('Question partial updates', () => {
+	it('sets content and explanation to an empty string instead of ignoring it', () => {
+		const question = newQuestion(QuestionType.MultipleChoiceSingle);
+		question.updateDetails({ content: 'c', explanation: 'e' });
+		question.updateDetails({ explanation: '' });
+		expect(question).toMatchObject({ content: 'c', explanation: '' });
+	});
+
+	it('refuses an empty choice key on update and on add', () => {
+		const question = newQuestion(QuestionType.MultipleChoiceSingle);
+		expect(() => question.updateChoice('c0', { key: ' ' })).toThrow(BadRequestException);
+		expect(() => question.addChoice(new Choice({ key: '' }))).toThrow(BadRequestException);
+	});
+
+	it('clears a choice content with null', () => {
+		const question = newQuestion(QuestionType.MultipleChoiceSingle);
+		question.updateChoice('c0', { content: 'x' });
+		question.updateChoice('c0', { content: null });
+		expect(question.choices[0].content).toBeNull();
+	});
+
+	it('raises no event for a choice update that changes nothing', () => {
+		const question = newQuestion(QuestionType.MultipleChoiceSingle);
+		question.updateChoice('c0', { key: 'k0', isCorrect: true });
+		expect(question.getUncommittedEvents()).toHaveLength(0);
+	});
+});

@@ -23,7 +23,7 @@ import {
 	PrismaClient,
 	Question as PrismaQuestion,
 } from '@prisma-client/exam';
-import { parseEnum } from '@server/utils';
+import { RowSnapshots, parseEnum } from '@server/utils';
 import { Event } from '@server/utils';
 
 class QuestionPrismaMapper {
@@ -83,42 +83,43 @@ class QuestionPrismaMapper {
 
 @Injectable()
 export class QuestionPrismaRepositoryImpl implements IQuestionRepository {
+	private readonly snapshots = new RowSnapshots<Question, RepoQuestion>();
+
 	constructor(private readonly txHost: TransactionHost<TransactionalAdapterPrisma<PrismaClient>>) {}
+
+	private toAggregate(from: ExtendedQuestion): Question {
+		const question = QuestionPrismaMapper.toQuestionAggregate(from);
+		return this.snapshots.remember(question, QuestionPrismaMapper.toQuestionOrm(question));
+	}
 
 	async findOne(id: string): Promise<Question | null> {
 		const foundQuestion = await this.txHost.tx.question.findUnique({
 			where: { id: id },
 			include: questionPrismaIncludeObj,
 		});
-		return foundQuestion ? QuestionPrismaMapper.toQuestionAggregate(foundQuestion) : null;
+		return foundQuestion ? this.toAggregate(foundQuestion) : null;
 	}
 
 	async save(question: Question): Promise<void> {
 		const data = QuestionPrismaMapper.toQuestionOrm(question);
 
 		await this.txHost.withTransaction(async () => {
-			// optimistic lock
-			await guardExamVersion(() =>
-				this.txHost.tx.question.update({
-					where: {
-						id: data.id,
-						section: { exam: { id: question.examId.id, version: question.examId.version } },
-					},
-					data: data,
-				}),
-			);
-
-			// handle events
-			for (const event of question.getUncommittedEvents()) {
-				await this.handle(event);
-			}
-
+			// optimistic lock: the exam's version guards its whole tree, so check and bump it first
 			await guardExamVersion(() =>
 				this.txHost.tx.exam.update({
 					where: { id: question.examId.id, version: question.examId.version },
 					data: { version: { increment: 1 } },
 				}),
 			);
+
+			// the question's own columns, only when they changed
+			if (this.snapshots.changed(question, data))
+				await this.txHost.tx.question.update({ where: { id: data.id }, data: data });
+
+			// handle events
+			for (const event of question.getUncommittedEvents()) {
+				await this.handle(event);
+			}
 		});
 	}
 

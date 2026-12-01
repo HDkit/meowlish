@@ -1,6 +1,21 @@
 import { BlogService } from '../../../app/services/blog.service';
 import { NoOpTransactionalAdapter, TransactionHost } from '@nestjs-cls/transactional';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma-client/resource';
+
+jest.mock('@prisma-client/resource', () => ({
+	Prisma: {
+		PrismaClientKnownRequestError: class extends Error {
+			constructor(
+				message: string,
+				public readonly meta: { code: string },
+				public readonly code = meta.code,
+			) {
+				super(message);
+			}
+		},
+	},
+}));
 
 // Writing methods are @Transactional(); register the static host they look up (no-op adapter).
 new TransactionHost<NoOpTransactionalAdapter>({
@@ -33,7 +48,6 @@ describe('BlogService.updateBlog tags', () => {
 	const setup = () => {
 		const tx = {
 			blog: {
-				findUnique: jest.fn().mockResolvedValue(blog),
 				update: jest
 					.fn()
 					.mockImplementation(({ data }: { data: object }) =>
@@ -52,10 +66,22 @@ describe('BlogService.updateBlog tags', () => {
 		expect(tagsSent(tx)).toEqual([]);
 	});
 
-	it('keeps the tags when the request did not send them', async () => {
+	it('leaves the tags (and other unsent fields) out of the write when not sent', async () => {
 		const { tx, service } = setup();
 		await service.updateBlog({ id: 'b1', title: 'New', tags: [] });
-		expect(tagsSent(tx)).toEqual(['old']);
+		expect(tagsSent(tx)).toBeUndefined();
+		const data = (tx.blog.update.mock.calls as [{ data: Record<string, unknown> }][])[0][0].data;
+		expect(data.content).toBeUndefined();
+	});
+
+	it('answers 404 when the blog is gone', async () => {
+		const { tx, service } = setup();
+		tx.blog.update.mockRejectedValue(
+			new Prisma.PrismaClientKnownRequestError('not found', { code: 'P2025', clientVersion: 'x' }),
+		);
+		await expect(service.updateBlog({ id: 'b1', title: 'New', tags: [] })).rejects.toThrow(
+			NotFoundException,
+		);
 	});
 });
 
@@ -166,7 +192,6 @@ describe('BlogService slugs', () => {
 
 	it('keeps the slug when the title is edited', async () => {
 		const { tx, service } = setup();
-		tx.blog.findUnique.mockResolvedValue(row());
 		const updated = await service.updateBlog({ id: 'b1', title: 'A new title', tags: [] });
 		const data = (tx.blog.update.mock.calls as [{ data: Record<string, unknown> }][])[0][0].data;
 		expect(data).not.toHaveProperty('slug');

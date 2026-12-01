@@ -365,7 +365,19 @@ export class AuthGatewayController implements OnModuleInit {
 	@ApiEmptyResponseEntity()
 	@ApiOperation({ summary: 'Update your account information' })
 	updateIdentity(@Body() body: UpdateIdentityDto, @Req() request: AuthenticatedRequest) {
-		return this.authService.updateIdentity({ ...body, identityId: request.user.sub });
+		// proto3 can't carry null: `"x": null` travels as the setXNull flag
+		return this.authService.updateIdentity({
+			...body,
+			fullName: body.fullName ?? undefined,
+			setFullNameNull: body.setFullNameNull || body.fullName === null,
+			bio: body.bio ?? undefined,
+			setBioNull: body.setBioNull || body.bio === null,
+			avatarId: body.avatarId ?? undefined,
+			setAvatarIdNull: body.setAvatarIdNull || body.avatarId === null,
+			phoneNumber: body.phoneNumber ?? undefined,
+			setPhoneNumberNull: body.setPhoneNumberNull || body.phoneNumber === null,
+			identityId: request.user.sub,
+		});
 	}
 
 	@Get('my/identity')

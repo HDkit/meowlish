@@ -4,7 +4,7 @@ import { ArrayUnique, IsArray, IsBoolean, IsOptional, IsString } from 'class-val
 
 export class UpdateSectionDto implements Omit<
 	exam.UpdateSectionDto,
-	'id' | 'requesterId' | 'privileged'
+	'id' | 'requesterId' | 'privileged' | 'name'
 > {
 	@IsOptional()
 	@IsString()
@@ -18,12 +18,12 @@ export class UpdateSectionDto implements Omit<
 
 	@IsOptional()
 	@IsString()
-	@ApiPropertyOptional()
-	name?: string;
+	@ApiPropertyOptional({ type: String, nullable: true, description: '`null` clears it' })
+	name?: string | null;
 
 	@IsBoolean()
 	@IsOptional()
-	@ApiPropertyOptional()
+	@ApiPropertyOptional({ deprecated: true, description: 'Send `"name": null` instead' })
 	setNameNull?: boolean;
 
 	@IsArray()

@@ -25,13 +25,25 @@ export class UpdateIdentityCommandPayload {
 		setPhoneNumberNull?: boolean;
 	}) {
 		this.identityId = constructorOptions.identityId;
-		this.username = constructorOptions.username;
-		this.fullName = constructorOptions.setFullNameNull ? null : constructorOptions.fullName;
-		this.bio = constructorOptions.setBioNull ? null : constructorOptions.bio;
-		this.avatarId = constructorOptions.setAvatarIdNull ? null : constructorOptions.avatarId;
-		this.phoneNumber =
-			constructorOptions.setPhoneNumberNull ? null : constructorOptions.phoneNumber;
+		// An empty username leaves it unchanged (documented on the gateway route).
+		this.username = constructorOptions.username || undefined;
+		this.fullName = clearable(constructorOptions.fullName, constructorOptions.setFullNameNull);
+		this.bio = clearable(constructorOptions.bio, constructorOptions.setBioNull);
+		this.avatarId = clearable(constructorOptions.avatarId, constructorOptions.setAvatarIdNull);
+		this.phoneNumber = clearable(
+			constructorOptions.phoneNumber,
+			constructorOptions.setPhoneNumberNull,
+		);
 	}
+}
+
+/** The `setXNull` flag or an empty string clears the field; undefined leaves it unchanged. */
+function clearable(
+	value: string | undefined,
+	setNull: boolean | undefined,
+): string | null | undefined {
+	if (setNull || value === '') return null;
+	return value;
 }
 
 export class UpdateIdentityCommand extends Command<UpdateIdentityCommandPayload> {}

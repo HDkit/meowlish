@@ -19,7 +19,7 @@ import {
 	Exam as PrismaExam,
 	Section as PrismaSection,
 } from '@prisma-client/exam';
-import { parseEnum } from '@server/utils';
+import { RowSnapshots, parseEnum } from '@server/utils';
 import { Event } from '@server/utils';
 
 class ExamPrismaMapper {
@@ -64,14 +64,21 @@ class ExamPrismaMapper {
 
 @Injectable()
 export class ExamPrismaRepositoryImpl implements IExamRepository {
+	private readonly snapshots = new RowSnapshots<Exam, RepoExam>();
+
 	constructor(private readonly txHost: TransactionHost<TransactionalAdapterPrisma<PrismaClient>>) {}
+
+	private toAggregate(from: ExtendedExam): Exam {
+		const exam = ExamPrismaMapper.toExamAggregate(from);
+		return this.snapshots.remember(exam, ExamPrismaMapper.toExamOrm(exam));
+	}
 
 	async findOne(id: string): Promise<Exam | null> {
 		const foundExam = await this.txHost.tx.exam.findUnique({
 			where: { id: id },
 			include: examPrismaIncludeObj,
 		});
-		return foundExam ? ExamPrismaMapper.toExamAggregate(foundExam) : null;
+		return foundExam ? this.toAggregate(foundExam) : null;
 	}
 
 	async getParentExamOfSection(id: string): Promise<Exam> {
@@ -80,7 +87,7 @@ export class ExamPrismaRepositoryImpl implements IExamRepository {
 			include: { exam: { include: examPrismaIncludeObj } },
 		});
 		if (!foundSection) throw new NotFoundException('Section not found.');
-		return ExamPrismaMapper.toExamAggregate(foundSection.exam);
+		return this.toAggregate(foundSection.exam);
 	}
 
 	async save(exam: Exam): Promise<void> {
@@ -88,14 +95,17 @@ export class ExamPrismaRepositoryImpl implements IExamRepository {
 		await this.txHost.withTransaction(async () => {
 			// insert if lock is new version
 			if (data.version === 0) await this.txHost.tx.exam.create({ data: { ...data, version: 1 } });
-			// else update
-			else
+			// else update: the version is the lock, so it's always checked and bumped, but the other
+			// columns are written only when they changed (e.g. not when only tags or sections did)
+			else {
+				const columns = this.snapshots.changed(exam, data) ? data : {};
 				await guardExamVersion(() =>
 					this.txHost.tx.exam.update({
 						where: { id: data.id, version: data.version },
-						data: { ...data, version: { increment: 1 } },
+						data: { ...columns, version: { increment: 1 } },
 					}),
 				);
+			}
 
 			// handle events
 			for (const event of exam.getUncommittedEvents()) {

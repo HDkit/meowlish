@@ -5,8 +5,9 @@ Every HTTP route the gateway serves under `/api/v1/exams`, traced into `apps/exa
 Conventions used below:
 
 - **Status mapping.** Exceptions thrown in exam pass through `GlobalRpcExceptionFilter` (`libs/utils/src/filters/global.rpc.filter.ts`) and come back to HTTP through `rpc-to-http.http.filter.ts`. Two mappings matter here. `MethodNotAllowedException` (405) becomes gRPC `CANCELLED`, which the gateway returns as **499**, so exam no longer throws it. Any error that is not a Nest `HttpException` becomes `UNKNOWN`, which the gateway returns as **502**. Expected Prisma errors are therefore translated at the source: `translatePrismaErrors` / `guardExamVersion` (`apps/exam/src/infra/repositories/prisma-errors.ts`) turn P2002/P2025 into 409/404 where they mean a duplicate, a missing row or a stale version.
-- **Exam version lock.** `exams.version` is the optimistic lock for the whole exam tree. Exam, section and question saves update `where { id, version }` and increment it (`apps/exam/src/infra/repositories/{exam,section,question}.prisma.repository.impl.ts`). A stale save fails with Prisma `P2025`, which `guardExamVersion` turns into **409** `ExamVersionConflictException` (reload and retry). Exam-tree saves are not retried.
+- **Exam version lock.** `exams.version` is the optimistic lock for the whole exam tree. Exam, section and question saves update `exams where { id, version }` and increment it (`apps/exam/src/infra/repositories/{exam,section,question}.prisma.repository.impl.ts`); section and question saves do this first, before any other write. A save always takes the lock, but writes the aggregate's own row (`exams`, `sections`, `questions` columns) only when it differs from the row it was loaded from (`RowSnapshots` from `@server/utils`), so a request that only changes tags, files, choices or children doesn't rewrite it. A stale save fails with Prisma `P2025`, which `guardExamVersion` turns into **409** `ExamVersionConflictException` (reload and retry). Exam-tree saves are not retried.
 - **Approved is frozen; it can only be deleted.** Once `status = APPROVED`, `assertModifiable()` in `domain/entities/{exam,section,question}.entity.ts` throws **409** `Exam is already approved and can no longer be updated.` for every management mutation except `DELETE /exams/management/:id`, for every caller including admins: status changes (`updateStatus`, so no reject and no back to pending), exam details and tags, creating, updating, deleting and moving sections and questions, section and question tags and files, and choices. Moves only stay inside one exam (the destination is looked up in the same exam), so nothing can be moved into or out of an approved exam either. Covered by `test/app/commands/handlers/management/approved-exam.handlers.spec.ts` and `test/domain/entities/approved-exam-lock.spec.ts`.
+- **Partial updates.** In the update commands a field is `undefined` (leave it), `null` (clear it; gateway: send `null`, or the older `setXNull` flag) or a value, empty string included. `updateDetails` applies them with `applyPatch` (`@server/utils`): a blank exam title or choice key is 400, an empty description, directive, content or explanation is stored as empty. Re-sending the current value (e.g. the section's `contentType`) is not a change.
 - **Attempt version lock.** `attempts.version` is checked by `updateAtVersion` in `attempt.prisma.repository.impl.ts`, which throws `AttemptVersionConflictException` (409). Practice writes are wrapped in `retryAttemptConflicts` (`apps/exam/src/app/services/attempt-conflict-retry.ts`): up to 6 tries with a 10-60 ms jitter, and each try runs in a fresh `@Transactional()`.
 - **Throttling.** The default throttler allows 100/min per IP and signed-in account (`apps/gateway/src/throttle.ts`). `@AnswerThrottle()` raises this to 300/min per IP and account.
 - **Validation.** The gateway `ValidationPipe` uses `whitelist: true`, so fields a DTO does not declare are dropped. Spreading `...body` after `uid`/`userId` therefore cannot override the id taken from the JWT.
@@ -75,9 +76,9 @@ Updates title, duration, description and exam tags.
 
 - **Access**: mod or admin, then creator or admin (`assertCanModify({ examId })`).
 - **Flow**:
-  1. Gateway validates `UpdateExamDto`: `addTags`/`removeTags` are unique arrays of tag **ids**; `setDescriptionNull` clears the description.
-  2. `UpdateExamHandler` (`update-exam.handler.ts`, no `@Transactional`; `save` opens its own `withTransaction`) loads the exam and calls `exam.updateDetails` (409 if approved; 400 for a non-positive or non-integer duration), then `addTag`/`removeTag` for each id. A duplicate tag gives 409 and a missing link 404.
-  3. `ExamPrismaRepositoryImpl.save` runs a versioned update of `exams` and creates or deletes `exam_tags`. An unknown tag id hits FK `P2003`, which `insertTagLink` (`infra/repositories/tag-link.ts`) turns into 404 `Tag not found`.
+  1. Gateway validates `UpdateExamDto`: `addTags`/`removeTags` are unique arrays of tag **ids**; `"description": null` (or the older `setDescriptionNull: true`) clears the description. The controller turns `null` into `setDescriptionNull`, since proto3 can't carry it.
+  2. `UpdateExamHandler` (`update-exam.handler.ts`, no `@Transactional`; `save` opens its own `withTransaction`) loads the exam and calls `exam.updateDetails` with the title, duration and description (409 if approved; 400 for a blank title or a non-positive or non-integer duration), then `addTag`/`removeTag` for each id. A duplicate tag gives 409 and a missing link 404.
+  3. `ExamPrismaRepositoryImpl.save` runs a versioned update of `exams` (only `version` when no column changed) and creates or deletes `exam_tags`. An unknown tag id hits FK `P2003`, which `insertTagLink` (`infra/repositories/tag-link.ts`) turns into 404 `Tag not found`.
 - **Errors**: 404, 403, 409 (approved, duplicate tag, or a stale version).
 
 ### DELETE /api/v1/exams/management/:id
@@ -121,7 +122,7 @@ Creates a nested section.
 - **Access**: creator or admin (`assertCanModify({ sectionId })`).
 - **Flow**:
   1. `CreateSectionHandler.createNestedSection` runs `section.createSection(index)`. It returns 409 if the parent's `content_type` is `QUESTION` or the exam is approved.
-  2. `SectionPrismaRepositoryImpl.save`, in one transaction, inserts the child section, updates the parent `sections` row with `where exam.version = loaded`, and increments `exams.version`.
+  2. `SectionPrismaRepositoryImpl.save`, in one transaction, increments `exams.version` `where version = loaded` and inserts the child section (the parent row is unchanged, so it isn't written).
   3. Response: `CreatedSectionDto`.
 
 ### POST /api/v1/exams/management/sections/:id/questions
@@ -141,9 +142,9 @@ Updates name, directive and content type, plus tags and files.
   - files the requester did not upload give **403** listing the foreign ids;
   - admins skip the check.
 - **Flow**:
-  1. `UpdateSectionHandler` (`update-section.handler.ts`, `@Transactional()`) runs `section.updateDetails`. It returns 409 if the exam is approved, or if `contentType` changes while the section has children.
+  1. `UpdateSectionHandler` (`update-section.handler.ts`, `@Transactional()`) runs `section.updateDetails`. It returns 409 if the exam is approved, or if `contentType` changes while the section has children (re-sending the current type is fine). `"name": null` (or `setNameNull`) clears the name.
   2. It then applies `addTag`/`removeTag` and `addFile`/`removeFile`. A duplicate gives 409 and a missing item 404.
-  3. `SectionPrismaRepositoryImpl.save` writes `section_tags` and `section_files`, then the section row and the `exams.version` bump.
+  3. `SectionPrismaRepositoryImpl.save` bumps `exams.version` (the lock), writes `section_tags` and `section_files`, then the section row if its columns changed.
   4. Deleting a `section_files` row fires the `deleted_files` trigger.
   5. `FileAddedPublisher.publish` (`app/events/publishers/file-added.publisher.ts`) writes outbox `exam.file.added` `{ fileId }` (envelope) for each added file, in the same transaction.
 - **Async**:
@@ -157,9 +158,9 @@ Updates content, explanation, points, type, choices, tags and files.
 - **Access**: creator or admin, then the same `assertCanAttach(addFiles)` as sections.
 - **Flow**:
   1. The gateway `UpdateQuestionDto.type` is a free string. The service DTO checks `@IsEnum(QuestionType)` (`MCQ`, `MCQ_MULTI`, `Fill`, `FillAny`, `Writing`).
-  2. `UpdateQuestionHandler` (`update-question.handler.ts`, `@Transactional()`) applies, in this order: `updateDetails` (points must be an integer ≥ 0), delete choices, add choices, update choices, tags, files.
+  2. `UpdateQuestionHandler` (`update-question.handler.ts`, `@Transactional()`) applies, in this order: `updateDetails` (points must be an integer ≥ 0), delete choices, add choices, update choices, tags, files. A blank choice key is 400; a choice update that changes nothing writes nothing. A choice's `"content": null` (or `setContentNull`) clears it.
   3. It then runs `assertChoicesConsistent()`, which returns 409 when a single-answer type has several correct choices.
-  4. `QuestionPrismaRepositoryImpl.save` updates `questions` with `where section.exam.version = loaded`, writes `choices`, `question_tags` and `question_files`, and bumps `exams.version`.
+  4. `QuestionPrismaRepositoryImpl.save` bumps `exams.version` `where version = loaded`, updates `questions` if its columns changed, then writes `choices`, `question_tags` and `question_files`.
   5. It writes outbox `exam.file.added` for each added file.
 - **Async**: as for sections.
 
