@@ -87,7 +87,7 @@ Update a blog post.
 - **Access**: `@ResourceAccess` `blog` (see [above](#how-resourceaccess-routes-are-checked)).
 - **Flow**:
   1. Gateway: `UpdateBlogDto` (all optional; `tags` defaulted to `[]`) → `resource.BlogService/UpdateBlog { ...body, id, replaceTags: tags was in the body }`.
-  2. `BlogService.updateBlog`: `findUnique` (404), then `update` with `title ?? old` (the slug is never changed, so links keep working), `content ?? old`, `tags` replaced when `replaceTags` (so `[]` clears them) or non-empty, else kept. Not `@Transactional`; no version check.
+  2. `BlogService.updateBlog`: one `update` that writes only what was sent (Prisma skips `undefined`): `title` (the slug is never changed, so links keep working), `content`, `tags` when `replaceTags` (so `[]` clears them) or non-empty. A missing row (`P2025`) is 404. Not `@Transactional`; no version check, but a concurrent edit of another field is no longer overwritten.
   3. Response `BlogDto`.
 - **Errors**: 403 from the guard; 404 if the row is gone.
 
@@ -268,7 +268,7 @@ Triage a report.
 - **Access**: `@HasRoles(Mod, Admin)` (403 in the gateway otherwise); `resolvedBy = sub`.
 - **Flow**:
   1. Gateway: `UpdateReportDto` (`status?`: one of `pending`, `reviewing`, `in_progress`, `resolved`, `rejected`, `dismissed`, `closed`, the `ReportStatus` enum, else 400, checked again by resource's DTO; `adminResponse?` free string) → `resource.ReportService/UpdateReport { ...body, id, resolvedBy }`.
-  2. `ReportService.updateReport`, `@Transactional()`: `SELECT id FROM reports WHERE id = $1 FOR UPDATE` → `findUnique` (404) → 409 `This report is already <status> and can no longer be changed` if the report is in a final status (`isFinalReportStatus`, `apps/resource/src/enums/report-status.enum.ts`: `resolved`, `rejected`, `dismissed`, `closed`, all treated the same), for everyone including admins → update `status ?? old`, `adminResponse ?? old`, and `resolvedBy` = the caller if the new status is final, else `null`.
+  2. `ReportService.updateReport`, `@Transactional()`: `SELECT id FROM reports WHERE id = $1 FOR UPDATE` → `findUnique` (404) → 409 `This report is already <status> and can no longer be changed` if the report is in a final status (`isFinalReportStatus`, `apps/resource/src/enums/report-status.enum.ts`: `resolved`, `rejected`, `dismissed`, `closed`, all treated the same), for everyone including admins → update `status ?? old`, `adminResponse` only when sent (Prisma skips `undefined`), and `resolvedBy` = the caller if the new status is final, else `null`.
   3. If the status changed: outbox `resource.report.status-changed` `{ reportId, reportedBy, status, title }`.
   4. Response `ReportDto`. `resolvedBy` means "who resolved it": it is returned only for reports in a final status (rows from before this rule that name someone on an open report are returned without it, and the next update clears the column).
 - **Concurrency**: the row lock makes resolution single-winner: when two staff members resolve at once, the second waits for the first's commit, then sees the final status and gets 409.

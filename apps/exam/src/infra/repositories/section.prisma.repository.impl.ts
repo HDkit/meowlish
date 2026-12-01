@@ -26,7 +26,7 @@ import {
 	Question as PrismaQuestion,
 	Section as PrismaSection,
 } from '@prisma-client/exam';
-import { parseEnum } from '@server/utils';
+import { RowSnapshots, parseEnum } from '@server/utils';
 import { Event } from '@server/utils';
 
 class SectionPrismaMapper {
@@ -94,14 +94,21 @@ class SectionPrismaMapper {
 
 @Injectable()
 export class SectionPrismaRepositoryImpl implements ISectionRepository {
+	private readonly snapshots = new RowSnapshots<Section, RepoSection>();
+
 	constructor(private readonly txHost: TransactionHost<TransactionalAdapterPrisma<PrismaClient>>) {}
+
+	private toAggregate(from: ExtendedSection): Section {
+		const section = SectionPrismaMapper.toSectionAggregate(from);
+		return this.snapshots.remember(section, SectionPrismaMapper.toParentSectionOrm(section));
+	}
 
 	async findOne(id: string): Promise<Section | null> {
 		const foundSection = await this.txHost.tx.section.findUnique({
 			where: { id: id },
 			include: sectionPrismaIncludeObject,
 		});
-		return foundSection ? SectionPrismaMapper.toSectionAggregate(foundSection) : null;
+		return foundSection ? this.toAggregate(foundSection) : null;
 	}
 
 	async getParentSectionOfQuestion(id: string): Promise<Section> {
@@ -110,7 +117,7 @@ export class SectionPrismaRepositoryImpl implements ISectionRepository {
 			include: { section: { include: sectionPrismaIncludeObject } },
 		});
 		if (!foundQuestion) throw new NotFoundException('Question not found.');
-		return SectionPrismaMapper.toSectionAggregate(foundQuestion.section);
+		return this.toAggregate(foundQuestion.section);
 	}
 
 	async getParentSectionOfSection(id: string): Promise<Section | null> {
@@ -120,7 +127,7 @@ export class SectionPrismaRepositoryImpl implements ISectionRepository {
 		});
 		if (!foundSection) throw new NotFoundException('Section not found.');
 		const foundParentSection = foundSection.parentSection;
-		return foundParentSection ? SectionPrismaMapper.toSectionAggregate(foundParentSection) : null;
+		return foundParentSection ? this.toAggregate(foundParentSection) : null;
 	}
 
 	// check again
@@ -139,7 +146,7 @@ export class SectionPrismaRepositoryImpl implements ISectionRepository {
 			where: { id: id, examId: foundBaseSection.examId },
 			include: sectionPrismaIncludeObject,
 		});
-		return foundSection ? SectionPrismaMapper.toSectionAggregate(foundSection) : null;
+		return foundSection ? this.toAggregate(foundSection) : null;
 	}
 
 	// check again
@@ -157,7 +164,7 @@ export class SectionPrismaRepositoryImpl implements ISectionRepository {
 			where: { id: id, examId: foundQuestion.section.examId },
 			include: sectionPrismaIncludeObject,
 		});
-		return foundSection ? SectionPrismaMapper.toSectionAggregate(foundSection) : null;
+		return foundSection ? this.toAggregate(foundSection) : null;
 	}
 
 	async isInSubtreeOf(id: string, ancestorId: string): Promise<boolean> {
@@ -172,25 +179,22 @@ export class SectionPrismaRepositoryImpl implements ISectionRepository {
 	async save(section: Section): Promise<void> {
 		const data = SectionPrismaMapper.toParentSectionOrm(section);
 		await this.txHost.withTransaction(async () => {
-			// handle events
-			for (const event of section.getUncommittedEvents()) {
-				await this.handle(event);
-			}
-
-			// update the main section with lock
-			await guardExamVersion(() =>
-				this.txHost.tx.section.update({
-					where: { id: data.id, exam: { id: section.examId.id, version: section.examId.version } },
-					data: data,
-				}),
-			);
-
+			// optimistic lock: the exam's version guards its whole tree, so check and bump it first
 			await guardExamVersion(() =>
 				this.txHost.tx.exam.update({
 					where: { id: section.examId.id, version: section.examId.version },
 					data: { version: { increment: 1 } },
 				}),
 			);
+
+			// handle events
+			for (const event of section.getUncommittedEvents()) {
+				await this.handle(event);
+			}
+
+			// the section's own columns, only when they changed
+			if (this.snapshots.changed(section, data))
+				await this.txHost.tx.section.update({ where: { id: data.id }, data: data });
 		});
 	}
 

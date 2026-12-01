@@ -20,7 +20,11 @@ export class UpdateSectionHandler implements ICommandHandler<UpdateSectionComman
 		const payload = command.payload;
 		const section = await this.sectionRepository.findOne(payload.id);
 		if (!section) throw new NotFoundException('Section not found');
-		section.updateDetails(payload);
+		section.updateDetails({
+			name: payload.name,
+			directive: payload.directive,
+			contentType: payload.contentType,
+		});
 		if (payload.addTags) payload.addTags.forEach(t => section.addTag(t));
 		if (payload.removeTags) payload.removeTags.forEach(t => section.removeTag(t));
 		if (payload.addFiles) payload.addFiles.forEach(t => section.addFile(t));

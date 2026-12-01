@@ -11,14 +11,13 @@ import {
 	SectionFileRemoved,
 	SectionTagAdded,
 	SectionTagRemoved,
-	SectionUpdatedEvent,
 } from '../events/exam-management.event';
 import { ExamId } from './exam.entity';
 import { clampIndex, orderAt } from './order-position';
 import { Question } from './question.entity';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { AggregateRoot } from '@nestjs/cqrs';
-import { Event, IAggregate, IEntity } from '@server/utils';
+import { Event, IAggregate, IEntity, applyPatch } from '@server/utils';
 import { ORDER_RANGE_MEDIUM } from '@server/utils';
 
 // reference to the children of a section, infer based on section.contentType
@@ -78,24 +77,15 @@ export class Section extends AggregateRoot<Event<any>> implements IAggregate<Sec
 			throw new ConflictException('Exam is already approved and can no longer be updated.');
 	}
 
-	public updateDetails(options: SectionUpdatableProperties): void {
+	public updateDetails(patch: SectionUpdatableProperties): void {
 		this.assertModifiable();
-		if (options.directive) this.directive = options.directive;
-		if (options.name || options.name === null) this.name = options.name;
-		if (options.contentType) {
-			if (this.children.length > 0)
-				throw new ConflictException(
-					'Remove the children of this section before changing its type.',
-				);
-			this.contentType = options.contentType;
-		}
-		this.apply(
-			new SectionUpdatedEvent({
-				examId: this.examId,
-				sectionId: this.id,
-				details: structuredClone(this),
-			}),
-		);
+		if (
+			patch.contentType !== undefined &&
+			patch.contentType !== this.contentType &&
+			this.children.length > 0
+		)
+			throw new ConflictException('Remove the children of this section before changing its type.');
+		applyPatch(this, patch, ['name', 'directive', 'contentType']);
 	}
 
 	public addTag(tag: string) {
@@ -276,4 +266,6 @@ export class Section extends AggregateRoot<Event<any>> implements IAggregate<Sec
 	}
 }
 
-type SectionUpdatableProperties = Partial<Pick<Section, 'name' | 'directive' | 'contentType'>>;
+export type SectionUpdatableProperties = Partial<
+	Pick<Section, 'name' | 'directive' | 'contentType'>
+>;

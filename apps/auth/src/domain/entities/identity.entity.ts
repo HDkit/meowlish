@@ -5,14 +5,18 @@ import {
 	IdentityAvatarUpdatedEvent,
 	IdentityLockedEvent,
 	IdentityUnlockedEvent,
-	IdentityUpdatedEvent,
 	RoleAddedEvent,
 	RoleDeletedEvent,
 } from '../events/identity-update.events';
 import { Credential, type CredentialUpdatableProperties } from './credential.entity';
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	NotFoundException,
+} from '@nestjs/common';
 import { AggregateRoot } from '@nestjs/cqrs';
-import { Event, IAggregate } from '@server/utils';
+import { Event, IAggregate, applyPatch } from '@server/utils';
 
 export class Identity extends AggregateRoot<Event<any>> implements IAggregate<Identity> {
 	public static newId(): string {
@@ -79,28 +83,24 @@ export class Identity extends AggregateRoot<Event<any>> implements IAggregate<Id
 		if (this.isDemo) throw new ForbiddenException(`The demo account can't ${action}`);
 	}
 
-	public updateDetails(options: IdentityUpdatableProperties): void {
-		if (options.username && options.username !== this.username)
+	public updateDetails(patch: IdentityUpdatableProperties): void {
+		if (patch.username !== undefined && patch.username !== this.username) {
 			this.assertNotDemo('change its username');
-		if (
-			(options.phoneNumber || options.phoneNumber === null) &&
-			options.phoneNumber !== this.phoneNumber
-		)
+			if (patch.username.trim() === '') throw new BadRequestException('Username must not be empty');
+		}
+		if (patch.phoneNumber !== undefined && patch.phoneNumber !== this.phoneNumber)
 			this.assertNotDemo('change its phone number');
-		if (options.username) this.username = options.username;
-		if (options.fullName || options.fullName === null) this.fullName = options.fullName;
-		if (options.bio || options.bio === null) this.bio = options.bio;
-		if (options.phoneNumber || options.phoneNumber === null) this.phoneNumber = options.phoneNumber;
-		if (
-			(options.avatarFileId || options.avatarFileId === null) &&
-			options.avatarFileId !== this.avatarFileId
-		) {
-			this.avatarFileId = options.avatarFileId;
+		const changed = applyPatch(this, patch, [
+			'username',
+			'fullName',
+			'bio',
+			'phoneNumber',
+			'avatarFileId',
+		]);
+		if (changed.includes('avatarFileId'))
 			this.apply(
 				new IdentityAvatarUpdatedEvent({ identityId: this.id, avatarFileId: this.avatarFileId }),
 			);
-		}
-		this.apply(new IdentityUpdatedEvent({ identityId: this.id, data: structuredClone(this) }));
 	}
 
 	public lock(adminId: string): void {

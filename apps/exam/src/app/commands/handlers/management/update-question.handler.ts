@@ -22,14 +22,20 @@ export class UpdateQuestionHandler implements ICommandHandler<UpdateQuestionComm
 		const question = await this.questionRepository.findOne(payload.id);
 		if (!question) throw new NotFoundException('Question not found');
 		question.updateDetails({
-			...payload,
+			content: payload.content,
+			explanation: payload.explanation,
+			points: payload.points,
+			type: payload.type,
 		});
 		if (payload.deleteChoicesIds) payload.deleteChoicesIds.forEach(id => question.removeChoice(id));
 		if (payload.addChoices)
 			payload.addChoices.forEach(c =>
 				question.addChoice(new Choice({ key: c.key, content: c.content, isCorrect: c.isCorrect })),
 			);
-		if (payload.updateChoices) payload.updateChoices.forEach(c => question.updateChoice(c.id, c));
+		if (payload.updateChoices)
+			payload.updateChoices.forEach(c =>
+				question.updateChoice(c.id, { key: c.key, content: c.content, isCorrect: c.isCorrect }),
+			);
 		if (payload.addTags) payload.addTags.forEach(t => question.addTag(t));
 		if (payload.removeTags) payload.removeTags.forEach(t => question.removeTag(t));
 		if (payload.addFiles) payload.addFiles.forEach(t => question.addFile(t));

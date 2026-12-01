@@ -109,6 +109,9 @@ export class ExamManagementGatewayController implements OnModuleInit {
 	) {
 		const res = this.examManagementService.updateSection({
 			...body,
+			// proto3 can't carry null: `"name": null` travels as the setNameNull flag
+			name: body.name ?? undefined,
+			setNameNull: body.setNameNull || body.name === null,
 			id: id,
 			...requesterOf(req.user, [Role.Admin]),
 		});
@@ -125,6 +128,12 @@ export class ExamManagementGatewayController implements OnModuleInit {
 	) {
 		const res = this.examManagementService.updateQuestion({
 			...body,
+			// proto3 can't carry null: `"content": null` travels as the setContentNull flag
+			updateChoices: body.updateChoices.map(c => ({
+				...c,
+				content: c.content ?? undefined,
+				setContentNull: c.setContentNull || c.content === null,
+			})),
 			id: id,
 			...requesterOf(req.user, [Role.Admin]),
 		});
@@ -239,6 +248,9 @@ export class ExamManagementGatewayController implements OnModuleInit {
 	) {
 		const res = this.examManagementService.updateExam({
 			...body,
+			// proto3 can't carry null: `"description": null` travels as the setDescriptionNull flag
+			description: body.description ?? undefined,
+			setDescriptionNull: body.setDescriptionNull || body.description === null,
 			id: id,
 			...requesterOf(req.user, [Role.Admin]),
 		});

@@ -1,6 +1,5 @@
 import { ExamStatus } from '../../enums/exam-status.enum';
 import {
-	ExamDetailsUpdatedEvent,
 	ExamStatusUpdatedEvent,
 	ExamTagAdded,
 	ExamTagRemoved,
@@ -18,7 +17,7 @@ import {
 	NotFoundException,
 } from '@nestjs/common';
 import { AggregateRoot } from '@nestjs/cqrs';
-import { Event, IAggregate, IEntity, IValueObject } from '@server/utils';
+import { Event, IAggregate, IEntity, IValueObject, applyPatch } from '@server/utils';
 import { ORDER_RANGE_MEDIUM } from '@server/utils';
 
 // id with version for optimistic locking
@@ -88,15 +87,12 @@ export class Exam extends AggregateRoot<Event<any>> implements IAggregate<Exam, 
 			throw new ConflictException('Exam is already approved and can no longer be updated.');
 	}
 
-	public updateDetails(options: ExamUpdatableProperties): void {
+	public updateDetails(patch: ExamUpdatableProperties): void {
 		this.assertModifiable();
-		if (options.title) this.title = options.title;
-		if (options.duration !== undefined) {
-			Exam.assertValidDuration(options.duration);
-			this.duration = options.duration;
-		}
-		if (options.description || options.description === null) this.description = options.description;
-		this.apply(new ExamDetailsUpdatedEvent({ examId: this.id, data: structuredClone(this) }));
+		if (patch.title !== undefined && patch.title.trim() === '')
+			throw new BadRequestException('Title must not be empty');
+		if (patch.duration !== undefined) Exam.assertValidDuration(patch.duration);
+		applyPatch(this, patch, ['title', 'duration', 'description']);
 	}
 
 	public updateStatus(status: ExamStatus) {
@@ -240,4 +236,4 @@ export class Exam extends AggregateRoot<Event<any>> implements IAggregate<Exam, 
 
 type NewAttemptInfo = Partial<Pick<AttemptConfig, 'durationLimit' | 'sectionIds'>>;
 
-type ExamUpdatableProperties = Partial<Pick<Exam, 'title' | 'duration' | 'description'>>;
+export type ExamUpdatableProperties = Partial<Pick<Exam, 'title' | 'duration' | 'description'>>;

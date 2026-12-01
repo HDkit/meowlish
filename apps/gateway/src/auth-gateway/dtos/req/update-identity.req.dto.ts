@@ -22,41 +22,57 @@ export class UpdateIdentityDto {
 
 	@IsOptional()
 	@IsString()
-	@ApiPropertyOptional()
-	fullName?: string;
+	@ApiPropertyOptional({
+		type: String,
+		nullable: true,
+		description: '`null` or an empty string clears it',
+	})
+	fullName?: string | null;
 
 	@IsOptional()
 	@IsString()
-	@ApiPropertyOptional()
-	bio?: string;
+	@ApiPropertyOptional({
+		type: String,
+		nullable: true,
+		description: '`null` or an empty string clears it',
+	})
+	bio?: string | null;
 
 	@IsOptional()
 	@IsString()
-	@ApiPropertyOptional()
-	avatarId?: string;
+	@ApiPropertyOptional({
+		type: String,
+		nullable: true,
+		description: '`null` or an empty string clears it',
+	})
+	avatarId?: string | null;
 
 	@IsOptional()
 	@IsString()
-	@ApiPropertyOptional()
-	phoneNumber?: string;
+	@ApiPropertyOptional({
+		type: String,
+		nullable: true,
+		description: '`null` or an empty string clears it',
+	})
+	phoneNumber?: string | null;
 
 	@IsBoolean()
 	@IsOptional()
-	@ApiPropertyOptional()
+	@ApiPropertyOptional({ deprecated: true, description: 'Send `"fullName": null` instead' })
 	setFullNameNull?: boolean;
 
 	@IsBoolean()
 	@IsOptional()
-	@ApiPropertyOptional()
+	@ApiPropertyOptional({ deprecated: true, description: 'Send `"bio": null` instead' })
 	setBioNull?: boolean;
 
 	@IsBoolean()
 	@IsOptional()
-	@ApiPropertyOptional()
+	@ApiPropertyOptional({ deprecated: true, description: 'Send `"avatarId": null` instead' })
 	setAvatarIdNull?: boolean;
 
 	@IsBoolean()
 	@IsOptional()
-	@ApiPropertyOptional()
+	@ApiPropertyOptional({ deprecated: true, description: 'Send `"phoneNumber": null` instead' })
 	setPhoneNumberNull?: boolean;
 }

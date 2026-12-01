@@ -1,3 +1,4 @@
+export * from './apply-patch';
 export * from './cookie';
 export * from './string-bool';
 export * from './string-enum';

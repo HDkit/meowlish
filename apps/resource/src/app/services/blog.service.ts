@@ -81,20 +81,27 @@ export class BlogService {
 		return entity;
 	}
 
+	/**
+	 * Writes only the fields that were sent: Prisma skips `undefined`, so there's no row to read and
+	 * merge first, and a concurrent edit of another field isn't overwritten. The slug stays as it is
+	 * when the title changes, so links keep working.
+	 */
 	async updateBlog(data: UpdateBlogInput): Promise<BlogReadModel> {
-		const entity = await this.txHost.tx.blog.findUnique({ where: { id: data.id } });
-		if (!entity) throw new NotFoundException('Blog not found');
-
-		// The slug stays as it is when the title changes, so links keep working.
-		const updated = await this.txHost.tx.blog.update({
-			where: { id: data.id },
-			data: {
-				title: data.title ?? entity.title,
-				content: data.content ?? entity.content,
-				tags: data.replaceTags || data.tags.length > 0 ? data.tags : entity.tags,
-			},
-		});
-		return this.toReadModel(updated);
+		try {
+			const updated = await this.txHost.tx.blog.update({
+				where: { id: data.id },
+				data: {
+					title: data.title,
+					content: data.content,
+					tags: data.replaceTags || data.tags.length > 0 ? data.tags : undefined,
+				},
+			});
+			return this.toReadModel(updated);
+		} catch (e) {
+			if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025')
+				throw new NotFoundException('Blog not found');
+			throw e;
+		}
 	}
 
 	@Transactional()

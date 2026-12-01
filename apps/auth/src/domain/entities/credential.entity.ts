@@ -1,5 +1,6 @@
 import { LoginType } from '../../enums/login-type.enum';
-import { IEntity } from '@server/utils';
+import { BadRequestException } from '@nestjs/common';
+import { IEntity, applyPatch } from '@server/utils';
 import bcrypt from 'bcrypt';
 
 const BCRYPT_ROUNDS = 10;
@@ -35,9 +36,11 @@ export class Credential implements IEntity<Credential> {
 		this.secretHash = constructorOptions.secretHash ?? null;
 	}
 
-	public update(options: CredentialUpdatableProperties): void {
-		if (options.identifier) this.identifier = options.identifier;
-		if (options.secretHash) this.secretHash = options.secretHash;
+	public update(patch: CredentialUpdatableProperties): void {
+		if (patch.identifier !== undefined && patch.identifier.trim() === '')
+			throw new BadRequestException('Identifier must not be empty');
+		if (patch.secretHash === '') throw new BadRequestException('Secret must not be empty');
+		applyPatch(this, patch, ['identifier', 'secretHash']);
 	}
 }
 

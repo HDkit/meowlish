@@ -135,7 +135,8 @@ export class ReportService {
 			data: {
 				status: status,
 				resolvedBy: isFinalReportStatus(status) ? (data.resolvedBy ?? null) : null,
-				adminResponse: data.adminResponse ?? report.adminResponse,
+				// undefined leaves it as it is (Prisma skips it)
+				adminResponse: data.adminResponse,
 			},
 			include: withFiles,
 		});

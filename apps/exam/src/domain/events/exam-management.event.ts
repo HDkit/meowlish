@@ -1,28 +1,13 @@
 import { ExamStatus } from '../../enums/exam-status.enum';
-import { type Exam, type ExamId, type ExamSection } from '../entities/exam.entity';
-import { type Choice, type Question } from '../entities/question.entity';
-import { type Section, type SectionChild } from '../entities/section.entity';
+import { type ExamId, type ExamSection } from '../entities/exam.entity';
+import { type Choice } from '../entities/question.entity';
+import { type SectionChild } from '../entities/section.entity';
 import { Event } from '@server/utils';
 
 // notification events
 // exam
-export class ExamDetailsUpdatedEvent extends Event<{
-	examId: ExamId;
-	data: Exam;
-}> {}
 export class ExamStatusUpdatedEvent extends Event<{ examId: ExamId; status: ExamStatus }> {}
 export class ExamDeletedEvent extends Event<{ examId: ExamId }> {}
-// section
-export class SectionUpdatedEvent extends Event<{
-	examId: ExamId;
-	sectionId: string;
-	details: Section;
-}> {}
-// question
-export class QuestionUpdatedEvent extends Event<{
-	parentId: string;
-	data: Question;
-}> {}
 
 // change tracking events
 // exam, section aggregate
