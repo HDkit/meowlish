@@ -1,9 +1,36 @@
-/**
- * Service registry for the local dev stack.
- * Ports/health paths mirror each app's .env.example and @server/telemetry health module.
- * When a local .env exists, its port values override these defaults for status checks.
- */
-export const INFRA = {
+export interface InfraService {
+	name: string;
+	host: string;
+	port: number;
+	note: string;
+}
+
+export type ServiceKind = 'http' | 'grpc' | 'grpc+http' | 'worker';
+
+export interface AppService {
+	name: string;
+	kind: ServiceKind;
+	workspace: string;
+	envExample: string;
+	envFile: string;
+	defaultPort: number | null;
+	portEnv: string | null;
+	healthPortEnv?: string;
+	defaultHealthPort?: number;
+	httpPortEnv?: string;
+	defaultHttpPort?: number;
+	healthPath?: string;
+	dependsOn?: string[];
+	db?: string;
+	optional?: boolean;
+	note?: string;
+}
+
+export const INFRA: {
+	composeFile: string;
+	envFile: string;
+	services: InfraService[];
+} = {
 	composeFile: 'docker/docker-compose.db.yaml',
 	envFile: 'docker/.env',
 	services: [
@@ -13,14 +40,34 @@ export const INFRA = {
 			port: 5433,
 			note: 'Postgres (host port, from docker/.env)',
 		},
-		{ name: 'redis', host: 'localhost', port: 6380, note: 'Redis + RedisInsight (8002)' },
-		{ name: 'rabbitmq', host: 'localhost', port: 5672, note: 'RabbitMQ (management 15672)' },
-		{ name: 'minio', host: 'localhost', port: 9000, note: 'MinIO API (console 9001)' },
-		{ name: 'adminer', host: 'localhost', port: 8090, note: 'Adminer DB UI' },
+		{
+			name: 'redis',
+			host: 'localhost',
+			port: 6380,
+			note: 'Redis + RedisInsight (8002)',
+		},
+		{
+			name: 'rabbitmq',
+			host: 'localhost',
+			port: 5672,
+			note: 'RabbitMQ (management 15672)',
+		},
+		{
+			name: 'minio',
+			host: 'localhost',
+			port: 9000,
+			note: 'MinIO API (console 9001)',
+		},
+		{
+			name: 'adminer',
+			host: 'localhost',
+			port: 8090,
+			note: 'Adminer DB UI',
+		},
 	],
 };
 
-export const SERVICES = [
+export const SERVICES: AppService[] = [
 	{
 		name: 'gateway',
 		kind: 'http',
@@ -30,7 +77,6 @@ export const SERVICES = [
 		defaultPort: 3000,
 		portEnv: 'PORT',
 		healthPath: '/health/ready',
-		healthBase: 'http', // http://host:port
 		dependsOn: [
 			'auth',
 			'authorization',
@@ -160,8 +206,10 @@ export const SERVICES = [
 		defaultHealthPort: 9110,
 		healthPath: '/health/ready',
 		optional: true,
-		note: 'dev-only; do not run with real AI scorer',
+		note: 'dev-only; do not run with the real AI scorer',
 	},
 ];
 
-export const SERVICE_BY_NAME = new Map(SERVICES.map(s => [s.name, s]));
+export const SERVICE_BY_NAME = new Map<string, AppService>(
+	SERVICES.map(service => [service.name, service]),
+);

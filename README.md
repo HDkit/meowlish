@@ -160,6 +160,14 @@ Seeded login: `admin@gmail.com` / `admin` (plus test users, see `apps/auth/prism
 
 ### 5. Start the development servers
 
+For a single command that starts infra, sets up the DB, runs every app and opens an Aspire dashboard for telemetry, use:
+
+```
+pnpm dev
+```
+
+See [`apphost/README.md`](apphost/README.md) for flags and dashboard ports. To start only the Nx services:
+
 ```
 nx run-many -t serve
 ```
@@ -314,6 +322,7 @@ The generated code is written to `libs/generated/src`.
 | Command                        | Description                                                                                    |
 | ------------------------------ | ---------------------------------------------------------------------------------------------- |
 | `pnpm install`                 | Install workspace dependencies                                                                 |
+| `pnpm dev`                     | Start the whole local stack (infra, DB, apps) with the Aspire dashboard                        |
 | `pnpm db:setup`                | Migrate + seed every service database (and upload exam media); `--reset` to start from scratch |
 | `nx run-many -t serve`         | Run all services in dev mode                                                                   |
 | `nx serve <app>`               | Run a single app in dev mode (e.g. `nx serve gateway`)                                         |

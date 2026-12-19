@@ -1,105 +1,122 @@
 # AppHost
 
-Small local-dev launcher/monitor for the Meowlish monorepo. It knows the service ports from the app `.env.example` files (and prefers real `.env` values when present), so it can start infra, run services through Nx, and show a live status page.
+One-command local dev stack for the Meowlish monorepo. It is written in TypeScript (`.mts`, run with the repo's pinned `tsx`) and knows each app's ports/health endpoints from its `.env.example`, overridden by its real `.env`.
 
-It is intentionally lightweight: no new runtime dependencies, just Node.js scripts.
+`pnpm dev` brings up everything:
 
-## What it does
+1. copies missing `.env` files from `.env.example`
+2. generates a throwaway local RSA pair if JWT env values are still placeholders
+3. starts Postgres, Redis, RabbitMQ and MinIO (`docker/docker-compose.db.yaml`)
+4. runs Prisma generate + migrations + seed (`pnpm db:setup`)
+5. starts the standalone **.NET Aspire dashboard** with OTLP on `14317` (gRPC) / `14318` (HTTP) to avoid clashing with the LGTM stack
+6. starts every Nx app service (including the dev-only mock AI scorer), pointing telemetry at the dashboard
 
-- lists every app service with its gRPC/HTTP port and health endpoint
-- copies missing `.env` files from `.env.example` (`env:init`)
-- checks for obvious blocking env problems like placeholder JWT keys (`env:check`)
-- starts/stops the local infra stack from `docker/docker-compose.db.yaml` (`infra:*`)
-- runs DB setup/seed via the repo's existing `pnpm db:setup` (`db:setup`)
-- serves one app or all apps through Nx (`serve`)
-- shows a live status/health dashboard (`monitor`)
+Press `Ctrl+C` to stop the app services. Infrastructure and the dashboard stay running so you can keep inspecting telemetry; stop them with `pnpm apphost infra:down` and `pnpm apphost aspire:down`.
 
 ## Quick start
 
-From the repo root:
+From the repository root:
 
 ```sh
-# 1) create missing env files
-node apphost/apphost.mjs env:init
-
-# 2) fill real values (required)
-#    - apps/auth/.env:    JWT_PRIVATE_KEY (RSA private key)
-#    - apps/gateway/.env: JWT_PUBLIC_KEY  (matching public key)
-#    see README > "JWT / RSA Keys"
-
-# 3) start infrastructure
-node apphost/apphost.mjs infra:up
-
-# 4) generate prisma clients, migrate, seed
-node apphost/apphost.mjs db:setup
-
-# 5) start services
-node apphost/apphost.mjs serve gateway      # one service (foreground)
-# or
-node apphost/apphost.mjs serve all          # all services via nx run-many
-
-# 6) in another terminal: status / monitor
-node apphost/apphost.mjs status
-node apphost/apphost.mjs monitor            # http://127.0.0.1:13370
+pnpm install
+pnpm dev
 ```
+
+Then open:
+
+| What                 | URL                                  |
+| -------------------- | ------------------------------------ |
+| Aspire dashboard     | <http://localhost:18888>             |
+| Gateway API          | <http://localhost:3000/api/v1>       |
+| Scalar API reference | <http://localhost:3000/reference>    |
+| Gateway health       | <http://localhost:3000/health/ready> |
+| RabbitMQ management  | <http://localhost:15672>             |
+| MinIO console        | <http://localhost:9001>              |
+| RedisInsight         | <http://localhost:8002>              |
+| Adminer              | <http://localhost:8090>              |
+
+The actual gateway/infra ports come from `apps/gateway/.env` and `docker/.env`; `pnpm apphost open` prints the live values.
+
+### Useful `pnpm dev` flags
+
+```sh
+pnpm apphost dev --no-seed        # skip seeding (still migrates)
+pnpm apphost dev --skip-db        # skip Prisma entirely
+pnpm apphost dev --no-apps        # prepare infra/DB/dashboard, no Nx services
+pnpm apphost dev --no-infra       # assume infra is already up
+pnpm apphost dev --no-dashboard   # no Aspire dashboard; apps use their .env OTLP target
+pnpm apphost dev --no-mock-ai     # don't start mock-ai-scorer
+pnpm apphost dev --skip-env       # don't copy/generate env files or JWT keys
+```
+
+## Aspire dashboard
+
+The dashboard runs as a standalone container:
+
+```sh
+pnpm apphost aspire:up      # start/reuse it
+pnpm apphost aspire:logs    # tail dashboard logs
+pnpm apphost aspire:down    # remove it
+```
+
+Ports can be changed without touching app `.env` files:
+
+```sh
+APPHOST_ASPIRE_UI_PORT=18888 \
+APPHOST_ASPIRE_GRPC_PORT=14317 \
+APPHOST_ASPIRE_OTLP_HTTP_PORT=14318 \
+pnpm dev
+```
+
+`pnpm dev` exports `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<http port>` to every Nx service. The dashboard's frontend token is disabled because the container binds only to `127.0.0.1` for local development. Do not expose these ports publicly.
+
+Grafana LGTM uses `4317`/`4318`, so AppHost defaults to `14317`/`14318` and exports `OTEL_EXPORTER_OTLP_ENDPOINT` accordingly. Set the `APPHOST_ASPIRE_*` ports above if you prefer different ones. The standalone dashboard shows OTLP traces, metrics and logs; it has no resource list/console logs because no Aspire resource service is running.
 
 ## Commands
 
 ```sh
-node apphost/apphost.mjs help
-node apphost/apphost.mjs services
-node apphost/apphost.mjs doctor
-node apphost/apphost.mjs env:init
-node apphost/apphost.mjs env:check
-node apphost/apphost.mjs infra:up
-node apphost/apphost.mjs infra:ps
-node apphost/apphost.mjs infra:logs [service]
-node apphost/apphost.mjs infra:down
-node apphost/apphost.mjs db:setup [--no-seed|--reset]
-node apphost/apphost.mjs serve <name|all>
-node apphost/apphost.mjs serve:list
-node apphost/apphost.mjs monitor
-node apphost/apphost.mjs status
-node apphost/apphost.mjs open
+pnpm dev                        # everything (see above)
+pnpm apphost help
+pnpm apphost status             # infra + app health + dashboard status
+pnpm apphost services
+pnpm apphost doctor             # toolchain + env problems
+pnpm apphost env:init           # copy missing .env files only
+pnpm apphost env:check          # report blocking/missing values (never prints secrets)
+pnpm apphost infra:up
+pnpm apphost infra:ps
+pnpm apphost infra:logs [svc]
+pnpm apphost infra:down
+pnpm apphost db:setup [--no-seed|--reset]
+pnpm apphost serve <name|all>
+pnpm apphost serve:list
+pnpm apphost aspire:up
+pnpm apphost aspire:logs
+pnpm apphost aspire:down
+pnpm apphost open
 ```
 
-`serve` is foreground. For a real multi-process dev session, run one terminal per service (or use `serve all` for Nx-multiplexed output).
-
-## Monitor
-
-```sh
-node apphost/apphost.mjs monitor
-# or directly: node apphost/monitor.mjs
-# open http://127.0.0.1:13370
-```
-
-Environment variables:
-
-- `APPHOST_HOST` (default `127.0.0.1`)
-- `APPHOST_PORT` (default `13370`)
-
-The monitor polls each service's `/health/ready` endpoint (or the gateway/HTTP health port for live/notification) and checks infra TCP ports.
+`serve` is foreground. `pnpm dev` starts one Nx child process per service so a crashing service can be reported clearly.
 
 ## Service map
 
-| Service        | Kind      | Port  | Health                          |
-| -------------- | --------- | ----- | ------------------------------- |
-| gateway        | http      | 3000  | `:3000/health/ready`            |
-| auth           | grpc      | 50051 | `:9101/health/ready`            |
-| authorization  | grpc      | 50052 | `:9108/health/ready`            |
-| exam           | grpc      | 50053 | `:9102/health/ready`            |
-| achievement    | grpc      | 50054 | `:9103/health/ready`            |
-| resource       | grpc      | 50055 | `:9104/health/ready`            |
-| file-service   | grpc      | 50056 | `:9106/health/ready`            |
-| live           | grpc+http | 50057 | `:1511/health/ready` (HTTP)     |
-| notification   | grpc+http | 50060 | `:50061/health/ready` (HTTP)    |
-| mock-ai-scorer | worker    | -     | `:9110/health/ready` (optional) |
+| Service        | Kind      | gRPC port | Health                |
+| -------------- | --------- | --------- | --------------------- |
+| gateway        | http      | 3000      | `:3000/health/ready`  |
+| auth           | grpc      | 50051     | `:9101/health/ready`  |
+| authorization  | grpc      | 50052     | `:9108/health/ready`  |
+| exam           | grpc      | 50053     | `:9102/health/ready`  |
+| achievement    | grpc      | 50054     | `:9103/health/ready`  |
+| resource       | grpc      | 50055     | `:9104/health/ready`  |
+| file-service   | grpc      | 50056     | `:9106/health/ready`  |
+| live           | grpc+http | 50057     | `:1511/health/ready`  |
+| notification   | grpc+http | 50060     | `:50061/health/ready` |
+| mock-ai-scorer | worker    | -         | `:9110/health/ready`  |
 
-Infra defaults (from `docker/.env.example`): Postgres 5433, Redis 6380, RabbitMQ 5672/15672, MinIO 9000/9001, Adminer 8090, RedisInsight 8002.
+## Env and secrets
 
-## Notes
+- `.env` files are gitignored; `env:init` only copies missing files and never overwrites real ones.
+- If `apps/auth/.env`, `apps/gateway/.env`, `apps/live/.env` or `docker/.env.services` contain placeholder JWT keys, `pnpm dev` generates a local RSA pair and fills them. Use real keys from the README's "JWT / RSA Keys" section for shared or deployed environments.
+- Google OAuth values stay as `change-me` unless you configure Google sign-in.
+- Infra defaults come from `docker/.env.example`: Postgres 5433, Redis 6380, RabbitMQ 5672/15672, MinIO 9000/9001, Adminer 8090, RedisInsight 8002.
 
-- AppHost does not store or generate JWT keys. Auth signs RS256 tokens with `JWT_PRIVATE_KEY`; gateway verifies with `JWT_PUBLIC_KEY`.
-- `env:check` reports placeholder/missing values; it is safe to run and does not print secret values.
-- The monitor binds to `127.0.0.1` by default.
-- For the Dockerized full stack (Envoy, observability, built images) use `docker/docker-compose.yaml` as documented in `docs/operations.md`; AppHost targets the local Nx dev workflow.
+For the fully Dockerized stack (Envoy, observability, built images), use `docker/docker-compose.yaml` as documented in `docs/operations.md`. AppHost targets the local Nx dev workflow.
